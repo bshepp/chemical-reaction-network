@@ -3,8 +3,9 @@
 energy-based gradient-flow substrate. Free phase clamps inputs; nudged phase adds a weak
 conjugate force pulling the output value toward the target; each interaction weight updates
 from the LOCAL co-activity contrast Delta<value_i value_j>. Because the substrate is a genuine
-gradient flow, dw = (eta/beta)(coact_nudged - coact_free) -> -eta * grad L as beta -> 0
-(rigorous; the keystone proves it). No global error signal touches a weight."""
+gradient flow, dw = (eta/beta)(coact_free - coact_nudged) -> -eta * grad L as beta -> 0
+(rigorous; the keystone proves it; sign fixed against the FD oracle in Task 9). No global error
+signal touches a weight."""
 import numpy as np
 from energy import relax_energy, init_state, input_clamp, coactivity
 from audit import PHYSICS_LOCAL
@@ -37,7 +38,7 @@ def local_update(net, w, lay, X, y, beta, eta, audit=None):
         xf, cf = free_phase(net, w, lay, xin)
         free_out = lay.value_of(xf, lay.out_unit)
         xn, cn = nudged_phase(net, w, lay, xin, y[p], beta, free_out)
-        contrast += (cn - cf)
+        contrast += (cf - cn)
     contrast /= P
     if audit is not None:
         audit.record(PHYSICS_LOCAL, net.n_weights)
