@@ -41,7 +41,7 @@ def relax_ode(rhs, x0, clamp, jac=None, t_max=400.0, rtol=1e-8, atol=1e-11, resi
     xs = sol.y[:, -1]
     for i, v in clamp.items():
         xs[i] = v
-    res = f(0.0, xs)
+    res = f(t_max, xs)
     m = float(np.max(np.abs(res))) if np.size(res) else 0.0
     if m > residual_tol:
         raise RuntimeError(f"relax_ode: not steady (max|residual|={m:.2e}); raise t_max")
