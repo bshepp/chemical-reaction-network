@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 from crn import (Reaction, CRN, stoich_matrix, mass_action_rates, mass_action_rhs,
-                 mass_action_jac, conservation_laws, encode_value, decode_rail)
+                 mass_action_jac, conservation_laws, encode_value, decode_rail, reaction_fluxes)
 
 
 def _AB():
@@ -39,3 +39,8 @@ def test_dual_rail_roundtrip():
     assert encode_value(0.7, 2.0) == pytest.approx((1.4, 0.0))
     assert encode_value(-0.5, 2.0) == pytest.approx((0.0, 1.0))
     assert decode_rail(np.array([1.4, 0.3]), 0, 1) == pytest.approx(1.1)
+
+
+def test_reaction_fluxes_alias():
+    crn = _AB(); x = np.array([2.0, 3.0]); k = np.array([0.5, 1.0])
+    np.testing.assert_array_equal(reaction_fluxes(crn, x, k), mass_action_rates(crn, x, k))
