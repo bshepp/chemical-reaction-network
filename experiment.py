@@ -11,6 +11,20 @@ from baselines import offline_fit, fd_gradient, gradient_alignment
 import coupled_learning
 import autocatalysis
 
+
+def _json_safe(obj):
+    """Recursively replace non-finite floats (nan/inf) with None so the dump is valid JSON
+    (RFC 8259 forbids NaN/Infinity tokens). Used only at the JSON write boundary; the in-memory
+    result keeps nan for np.isfinite consumers."""
+    if isinstance(obj, dict):
+        return {k: _json_safe(v) for k, v in obj.items()}
+    if isinstance(obj, (list, tuple)):
+        return [_json_safe(v) for v in obj]
+    if isinstance(obj, float) and not np.isfinite(obj):
+        return None
+    return obj
+
+
 DEFAULT = {"epochs": 60, "offline_maxiter": 250, "beta": 0.05, "eta": 0.3,
            "auto_eta": 0.1, "n_hidden": 4, "noise_floor": 0.05}
 TASKS = {"xor": xor_data, "parity3": lambda: parity_data(3)}
@@ -35,6 +49,8 @@ def _auto_cell(net, lay, w0, X, y, cfg, ceiling_sep, comparator):
     res = autocatalysis.train(net, w0, lay, X, y, eta=cfg["auto_eta"], epochs=cfg["epochs"],
                               comparator=comparator, audit=audit)
     sep = separation(res["outputs"], y)
+    # alignment (sign_match/rho) is the EP/coupled probe, N/A for the Hebbian autocatalysis rule;
+    # pass 1.0 dummies so verdict() gates on separation + audit, not alignment (cell reports nan).
     v = verdict(sep, ceiling_sep, 1.0, 1.0, cfg["noise_floor"], is_classification=True)
     prov = CO_LOCATED if comparator else HALF_CO_LOCATED
     return {"rule_score": sep, "ceiling_score": ceiling_sep, "sign_match": float("nan"),
@@ -76,7 +92,7 @@ def main():
         print(f"{key:<28}{c['rule_score']:>9.3f}{c['ceiling_score']:>9.3f}"
               f"{sm:>7}{rh:>7}{c['verdict']['status']:>11}")
     with open("experiment_results.json", "w") as f:
-        json.dump(res, f, indent=2)
+        json.dump(_json_safe(res), f, indent=2)
     print("\nwrote experiment_results.json")
 
 
