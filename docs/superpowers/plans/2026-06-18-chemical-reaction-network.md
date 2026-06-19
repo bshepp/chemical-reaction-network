@@ -2,66 +2,177 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Build a mass-action CRN that computes XOR/parity-3 in its concentration dynamics, and test whether *chemistry-native* learning rules (coupled-learning; reward-modulated autocatalysis) adapt its kinetics — auditing "who computes the update?" against an offline-optimizer ceiling.
+**Goal:** Build a *chemical energy-based model* (a closed, detailed-balanced CRN realized as an entropic gradient flow) that computes XOR/parity-3 in its equilibrium concentrations, and test whether the chemistry-native coupled-learning rule (`Δw ∝ Δ⟨value·value⟩`) and reward-modulated autocatalysis adapt it — auditing "who computes the update?" against an offline-optimizer ceiling. The driven mass-action net is retained as a comparison.
 
-**Architecture:** A general mass-action CRN engine (`crn.py` model + RHS + analytic Jacobian + conservation laws; `solver.py` `relax` seam over `scipy.solve_ivp(BDF)`), a dual-rail chemical-MLP builder, and three learning rules sharing one trainable rate-constant channel: an offline `scipy.optimize` ceiling (`baselines.py`, using a steady-state adjoint gradient that is FD-cross-checked), the two-phase coupled-learning rule (`coupled_learning.py`), and reward-modulated autocatalysis (`autocatalysis.py`). An `experiment.py` driver emits a per-(task × rule) verdict table + JSON, with an `audit.py` provenance log.
+**Architecture:** The **primary substrate (§2.3 of the spec)** is a chemical Boltzmann/Hopfield network: dual-rail *units* are conserved-mass groups; an **entropic (replicator) gradient flow** `dx_i/dt = -x_i(μ_i − μ̄_group)` on a free energy `F(x;w)` relaxes (via `scipy.solve_ivp(BDF)`) to the constrained free-energy minimum. Because the flow is a genuine gradient flow, equilibrium propagation is **rigorous** and the local update is the co-activity contrast `Δw ∝ Δ⟨value_i·value_j⟩`. A general mass-action engine (`crn.py`) backs the **driven comparison net** (Milestone 4). Three rules across the audit spectrum (offline ceiling, coupled-learning, autocatalysis) feed an `experiment.py` verdict table.
 
-**Tech Stack:** Python 3, numpy, scipy, pytest. No deep-learning frameworks; the true gradient is a hand-written steady-state adjoint cross-checked against finite differences.
+**Tech Stack:** Python 3, numpy, scipy, pytest. No deep-learning frameworks; the true gradient is finite-difference through the relaxed equilibrium (the keystone oracle), and the EP rule is validated against it.
 
 ## Global Constraints
 
-- **Stack:** numpy + scipy + pytest only. No jax/torch/autograd. (Spec §8.)
-- **Layout:** flat modules at the repo root (matching the `self-assembly` / sibling house pattern); tests in `tests/` importing modules directly. A root `conftest.py` (created in the repo-setup step) puts the repo root on `sys.path`.
-- **House code pattern:** small focused modules; functions return numbers; each runnable module exposes a `main()` that prints a table and dumps JSON; one pytest module per source module. (Spec §7, §9.)
-- **Mass-action positivity (physical constraint):** trainable parameters are clipped to `[W_MIN, W_MAX]` with `W_MIN > 0` every update step. Defaults: `W_MIN = 1e-4`, `W_MAX = 50.0`. (Spec §2.4, §9.)
-- **Reduction convention:** loss, task error, the adjoint gradient, and the coupled-learning contrast are all **averaged over patterns** (full-batch mean) so the local update and the true gradient are directly comparable. (Spec §4.3, §9.)
-- **Audit discipline:** every weight update is tagged `offline` / `physics-local` / `co-located` / `half-co-located`. The headline coupled-learning run asserts 100% `physics-local`; the chemical-comparator autocatalysis run asserts 100% `co-located`. (Spec §6.)
-- **Machinery vs measurement (read this).** Two kinds of task here. **Machinery tasks** (Tasks 1–8, 10) have hard pass/fail tests — a failing machinery test is a real bug, fix it. **Measurement/verdict tasks** (Task 9 keystone, Task 11 driver) *run and record*: per the spec's risk register (§11) and the portfolio's "foreclosure is a valid, cheap outcome" convention, a sub-threshold scientific result is a **documented finding (AMBIGUOUS/BOUNDARY/FORECLOSE)**, not a task failure. **Never fudge a local observable or relax a threshold silently to manufacture a PASS** — the §3.1 contingency requires loosening to be incremental, documented, and to downgrade the verdict.
-- **Sign-via-test discipline:** wherever a `±` convention is in doubt (adjoint sign, coupled-learning contrast sign), the **finite-difference gradient is the source of truth** — fix the analytic sign to match FD, never the reverse. (Spec §5.1, §5.2.)
-- **Commits:** every commit message ends with the trailer
-  `Co-Authored-By: Claude Opus 4.8 (1M context) <noreply@anthropic.com>`.
-- **Repo prerequisite:** this plan assumes the repository skeleton (`.gitignore`, `requirements.txt`, `conftest.py`, `tests/`, `README.md`) already exists — created by the separate "repository setup" step that runs *after* this plan document and *before* execution.
+- **Stack:** numpy + scipy + pytest only. No jax/torch/autograd.
+- **Layout:** flat modules at repo root; tests in `tests/`; a root `conftest.py` (already created) puts the repo root on `sys.path`.
+- **House code pattern:** small focused modules; functions return numbers; each runnable module exposes a `main()` that prints a table and dumps JSON; one pytest module per source module.
+- **Parameter bounds:** energy-based **interaction weights `w`** are bounded *signed* `[−W_MAX, +W_MAX]` (default `W_MAX = 8.0`); driven-net / autocatalysis **rate constants / catalyst concentrations** are *non-negative*, clipped to `[P_MIN, P_MAX]` (`P_MIN=1e-4`, `P_MAX=50.0`). Clip every step.
+- **Reduction convention:** loss, error, FD gradient, and the coupled-learning contrast are all averaged over patterns (full-batch mean).
+- **Audit discipline:** every weight update is tagged `offline` / `physics-local` / `co-located` / `half-co-located`. The headline coupled-learning run asserts 100% `physics-local`; the chemical-comparator autocatalysis run asserts 100% `co-located`.
+- **Machinery vs measurement (read this).** **Machinery tasks** (Tasks 1–8, 10) have hard pass/fail tests — a failing test is a real bug, fix it. On the **energy-based substrate the keystone (Task 9) is also a hard correctness test** (EP is rigorous on a gradient flow, so `Δw → −∇L` *must* hold to tolerance; a failure is a bug or a numerics problem, per spec §5.2). The **verdict task** (Task 11) and the **driven-net keystone (Task 12)** are *measurements*: a sub-threshold scientific result is a documented finding (AMBIGUOUS/BOUNDARY/FORECLOSE), not a task failure. **Never fudge a quantity or relax a threshold silently to manufacture a PASS** (spec §3.1 contingency: loosening is incremental, documented, and downgrades the verdict).
+- **Sign-via-test discipline:** the **finite-difference gradient is the source of truth** for any `±` convention; fix analytic signs to match FD, never the reverse.
+- **Escape hierarchy (spec §11.1):** this plan builds **Rung 0** (energy-based, M0–M3). The **driven comparison is Rung 1** (M4). `node_perturbation.py` (Rung 2) is built **only if** the keystone cannot be made to hold on either substrate — not up front.
+- **Commits:** every commit message ends with `Co-Authored-By: Claude Opus 4.8 (1M context) <noreply@anthropic.com>`.
+- **Repo prerequisite:** the skeleton (`.gitignore`, `requirements.txt`, `conftest.py`, `tests/`, `README.md`) already exists.
 
 ---
 
 ## File structure
 
-| File | Responsibility |
-|---|---|
-| `crn.py` | `Reaction`/`CRN` model; `stoich_matrix`; `mass_action_rates`; `mass_action_rhs`; `mass_action_jac`; `conservation_laws`; dual-rail `encode_value`/`decode_rail`; `chemical_mlp` builder + `Layout` |
-| `solver.py` | `relax(crn, k, x0, clamp) -> x_ss` over `solve_ivp(BDF)` with steady-state residual gate; `reaction_fluxes` |
-| `tasks.py` | `xor_data`, `parity_data`, `regression_data`; `encode_inputs`; `separation`; `task_error`; `verdict` |
-| `audit.py` | provenance constants; `AuditLog` with purity assertions |
-| `baselines.py` | `adjoint_gradient`; `fd_gradient`; `gradient_alignment`; `offline_fit` (ceiling) |
-| `coupled_learning.py` | `free_phase`; `nudged_phase`; `local_update`; `train` |
-| `autocatalysis.py` | `chemical_error`; `cpu_error`; `hebbian_update`; `train` |
-| `experiment.py` | `run(config)` driver + `main()` (per-(task,rule) verdict table + JSON) |
-| `tests/test_*.py` | one per source module |
+| File | Responsibility | Milestone |
+|---|---|---|
+| `solver.py` | generic `relax_ode(rhs, x0, clamp, jac=None)` over `solve_ivp(BDF)` + steady-state gate (used by both substrates) | M0 |
+| `crn.py` | general mass-action model: `Reaction`/`CRN`, `stoich_matrix`, `mass_action_rhs`, `mass_action_jac`, `conservation_laws`, dual-rail `encode_value`/`decode_rail` | M0 (backs M4) |
+| `energy.py` | the energy-based substrate: `EnergyNet`, `free_energy`, `chem_potential`, `coactivity ⟨value·value⟩`, `energy_rhs` (replicator flow), `relax_energy`, `hopfield_net` builder + `ELayout`, `input_clamp` | **M0 (primary)** |
+| `tasks.py` | `xor_data`, `parity_data`, `regression_data`; `separation`; `task_error`; `verdict` | M0 |
+| `audit.py` | provenance constants; `AuditLog` + purity assertions | M0 |
+| `baselines.py` | `forward_outputs`, `loss`, `fd_gradient` (over `w`), `gradient_alignment`, `offline_fit` (ceiling / representability gate) | M0 |
+| `coupled_learning.py` | `free_phase`, `nudged_phase`, `local_update` (co-activity contrast), `train` | M1 |
+| `autocatalysis.py` | `chemical_error`, `cpu_error`, `hebbian_update`, `train` (both audit variants) | M2 |
+| `experiment.py` | driver — per-(task × rule) verdict table + JSON | M3 |
+| `driven.py` | the driven mass-action comparison net: `chemical_mlp` builder + flux-contrast `train` | M4 (comparison) |
+| `node_perturbation.py` | model-free local rule — **contingency only** (spec §11.1 Rung 2) | conditional |
 
 ---
 
-## Milestone 0 — substrate & representability gate (Tasks 1–7)
+## Milestone 0 — energy-based substrate & representability gate (Tasks 1–8)
 
-*Establishes the CRN engine and the offline ceiling. Gating question (spec risk §11.3): can the offline optimizer separate parity-3 at all? If not, that is a clean representational FORECLOSE — discovered on day one, before any learning rule is built.*
+*Build the gradient-flow chemical energy-based model and the offline ceiling. Gating question (spec §11.1 Rung 0 / §11.3): can the offline optimizer separate parity-3 on this substrate? If not → grow capacity, else escape to M4.*
 
 ---
 
-### Task 1: CRN model, mass-action RHS, Jacobian, conservation laws (`crn.py`)
+### Task 1: Generic ODE relax seam (`solver.py`)
+
+**Files:**
+- Create: `solver.py`
+- Test: `tests/test_solver.py`
+
+**Interfaces:**
+- Produces: `relax_ode(rhs, x0, clamp, jac=None, t_max=400.0, rtol=1e-8, atol=1e-11, residual_tol=1e-5) -> x_ss`. `rhs(t,x)->(n,)`; `clamp` is `{index: value}` (held fixed: value reset + derivative zeroed each step); raises `RuntimeError` if BDF fails or the free-species residual exceeds `residual_tol`.
+
+- [ ] **Step 1: Write the failing test**
+
+```python
+# tests/test_solver.py
+import numpy as np
+import pytest
+from solver import relax_ode
+
+
+def test_linear_decay_to_zero():
+    # dx/dt = -x relaxes to 0
+    x = relax_ode(lambda t, y: -y, np.array([3.0, 1.0]), clamp={})
+    assert x == pytest.approx([0.0, 0.0], abs=1e-6)
+
+
+def test_clamp_holds_and_others_relax():
+    # dx0/dt clamped at 2.0; dx1/dt = x0 - x1 -> relaxes to x1 = 2.0
+    def rhs(t, y):
+        return np.array([0.0, y[0] - y[1]])
+    x = relax_ode(rhs, np.array([2.0, 0.0]), clamp={0: 2.0})
+    assert x[0] == pytest.approx(2.0)
+    assert x[1] == pytest.approx(2.0, abs=1e-5)
+
+
+def test_residual_gate_raises_on_nonsteady():
+    # dx/dt = 1 never reaches steady state -> gate must raise
+    with pytest.raises(RuntimeError):
+        relax_ode(lambda t, y: np.ones_like(y), np.array([0.0]), clamp={}, t_max=5.0)
+```
+
+- [ ] **Step 2: Run test to verify it fails**
+
+Run: `python -m pytest tests/test_solver.py -q`
+Expected: FAIL with `ModuleNotFoundError: No module named 'solver'`.
+
+- [ ] **Step 3: Write minimal implementation**
+
+```python
+# solver.py
+"""Generic stiff relaxation seam over scipy.integrate.solve_ivp(method='BDF'). Ported idiom
+from self-assembly/npp_cell2.py (relax2: BDF for multi-timescale stiff relaxation). Clamped
+indices are held fixed (chemostat / boundary condition): value reset and derivative zeroed
+each evaluation. A steady-state residual gate refuses to return a non-steady state. Both the
+energy-based gradient flow (energy.py) and the mass-action net (crn.py) relax through here."""
+import numpy as np
+from scipy.integrate import solve_ivp
+
+
+def relax_ode(rhs, x0, clamp, jac=None, t_max=400.0, rtol=1e-8, atol=1e-11, residual_tol=1e-5):
+    x0 = np.asarray(x0, float).copy()
+    clamped = np.array(sorted(clamp), int) if clamp else np.array([], int)
+    for i, v in clamp.items():
+        x0[i] = v
+
+    def f(t, x):
+        xx = x.copy()
+        for i, v in clamp.items():
+            xx[i] = v
+        d = rhs(t, xx)
+        if clamped.size:
+            d = np.asarray(d, float).copy()
+            d[clamped] = 0.0
+        return d
+
+    kw = {}
+    if jac is not None:
+        def jf(t, x):
+            xx = x.copy()
+            for i, v in clamp.items():
+                xx[i] = v
+            J = np.asarray(jac(t, xx), float).copy()
+            if clamped.size:
+                J[clamped, :] = 0.0
+            return J
+        kw["jac"] = jf
+
+    sol = solve_ivp(f, (0.0, t_max), x0, method="BDF", rtol=rtol, atol=atol, t_eval=[t_max], **kw)
+    if not sol.success:
+        raise RuntimeError(f"relax_ode: BDF failed: {sol.message}")
+    xs = sol.y[:, -1]
+    for i, v in clamp.items():
+        xs[i] = v
+    res = f(0.0, xs)
+    m = float(np.max(np.abs(res))) if np.size(res) else 0.0
+    if m > residual_tol:
+        raise RuntimeError(f"relax_ode: not steady (max|residual|={m:.2e}); raise t_max")
+    return xs
+```
+
+- [ ] **Step 4: Run test to verify it passes**
+
+Run: `python -m pytest tests/test_solver.py -q`
+Expected: PASS (3 passed).
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add solver.py tests/test_solver.py
+git commit -m "$(cat <<'EOF'
+feat: generic ODE relax seam over BDF with steady-state gate
+
+Co-Authored-By: Claude Opus 4.8 (1M context) <noreply@anthropic.com>
+EOF
+)"
+```
+
+---
+
+### Task 2: General mass-action CRN model (`crn.py`)
 
 **Files:**
 - Create: `crn.py`
 - Test: `tests/test_crn.py`
 
 **Interfaces:**
-- Produces:
-  - `Reaction(reactants: tuple, products: tuple, k_index: int)` — `reactants`/`products` are tuples of `(species_index, stoich_coeff)`; each species appears at most once per side.
-  - `CRN(n_species: int, reactions: list, n_rates: int)` (dataclass).
-  - `stoich_matrix(crn) -> np.ndarray` shape `(n_species, n_reactions)`.
-  - `mass_action_rates(crn, x, k) -> np.ndarray` shape `(n_reactions,)`, `rate_r = k[k_index] * Π x[i]**c`.
-  - `mass_action_rhs(crn, k) -> f(t, x) -> (n_species,)`.
-  - `mass_action_jac(crn, k) -> J(t, x) -> (n_species, n_species)`.
-  - `conservation_laws(crn) -> np.ndarray` shape `(n_laws, n_species)` (left null space of the stoichiometry matrix).
-  - `encode_value(v, scale=1.0) -> (plus, minus)`; `decode_rail(x, plus_idx, minus_idx) -> float`.
+- Produces: `Reaction(reactants, products, k_index)` (tuples of `(species_index, coeff)`); `CRN(n_species, reactions, n_rates)`; `stoich_matrix(crn)`; `mass_action_rates(crn, x, k)`; `mass_action_rhs(crn, k) -> f(t,x)`; `mass_action_jac(crn, k) -> J(t,x)`; `conservation_laws(crn)`; `encode_value(v, scale=1.0) -> (plus, minus)`; `decode_rail(x, p, m) -> float`; `reaction_fluxes(crn, x, k)` (alias of `mass_action_rates`, named for the learning rules). *(This module backs the M4 driven comparison; the energy-based primary uses `energy.py`.)*
 
 - [ ] **Step 1: Write the failing test**
 
@@ -74,58 +185,39 @@ from crn import (Reaction, CRN, stoich_matrix, mass_action_rates, mass_action_rh
 
 
 def _AB():
-    # A (0) <-> B (1): forward k0 (A->B), reverse k1 (B->A)
     rxns = [Reaction(((0, 1),), ((1, 1),), 0), Reaction(((1, 1),), ((0, 1),), 1)]
     return CRN(2, rxns, 2)
 
 
 def test_stoich_matrix():
-    S = stoich_matrix(_AB())
-    # reaction 0 consumes A makes B; reaction 1 the reverse
-    assert S.tolist() == [[-1, 1], [1, -1]]
-
-
-def test_mass_action_rates():
-    crn = _AB()
-    r = mass_action_rates(crn, np.array([2.0, 3.0]), np.array([0.5, 1.0]))
-    assert r == pytest.approx([0.5 * 2.0, 1.0 * 3.0])
+    assert stoich_matrix(_AB()).tolist() == [[-1, 1], [1, -1]]
 
 
 def test_rhs_matches_hand_value():
-    crn = _AB()
-    f = mass_action_rhs(crn, np.array([0.5, 1.0]))
-    d = f(0.0, np.array([2.0, 3.0]))
-    # dA/dt = -0.5*2 + 1.0*3 = 2.0 ; dB/dt = +0.5*2 - 1.0*3 = -2.0
-    assert d == pytest.approx([2.0, -2.0])
+    f = mass_action_rhs(_AB(), np.array([0.5, 1.0]))
+    assert f(0.0, np.array([2.0, 3.0])) == pytest.approx([2.0, -2.0])
 
 
 def test_jacobian_matches_finite_difference():
-    crn = _AB()
-    k = np.array([0.5, 1.0])
+    crn = _AB(); k = np.array([0.5, 1.0])
     f, J = mass_action_rhs(crn, k), mass_action_jac(crn, k)
-    x = np.array([2.0, 3.0])
-    eps = 1e-6
+    x = np.array([2.0, 3.0]); eps = 1e-6
     fd = np.zeros((2, 2))
     for j in range(2):
-        xp = x.copy(); xp[j] += eps
-        xm = x.copy(); xm[j] -= eps
+        xp = x.copy(); xp[j] += eps; xm = x.copy(); xm[j] -= eps
         fd[:, j] = (f(0, xp) - f(0, xm)) / (2 * eps)
     assert J(0, x) == pytest.approx(fd, abs=1e-5)
 
 
 def test_conservation_law_total_mass():
-    # A<->B conserves A+B: the law vector [1,1] is in the left null space
     laws = conservation_laws(_AB())
     assert laws.shape[0] == 1
-    lv = laws[0] / laws[0, 0]
-    assert lv == pytest.approx([1.0, 1.0])
+    assert (laws[0] / laws[0, 0]) == pytest.approx([1.0, 1.0])
 
 
 def test_dual_rail_roundtrip():
-    p, m = encode_value(0.7, scale=2.0)
-    assert (p, m) == pytest.approx((1.4, 0.0))
-    p, m = encode_value(-0.5, scale=2.0)
-    assert (p, m) == pytest.approx((0.0, 1.0))
+    assert encode_value(0.7, 2.0) == pytest.approx((1.4, 0.0))
+    assert encode_value(-0.5, 2.0) == pytest.approx((0.0, 1.0))
     assert decode_rail(np.array([1.4, 0.3]), 0, 1) == pytest.approx(1.1)
 ```
 
@@ -138,10 +230,9 @@ Expected: FAIL with `ModuleNotFoundError: No module named 'crn'`.
 
 ```python
 # crn.py
-"""Mass-action chemical reaction network model: data structures, the polynomial RHS
-d[X]/dt = S @ rates, its analytic Jacobian, conserved-moiety extraction, and dual-rail
-encode/decode. The RHS/Jacobian here are the engine the BDF solver integrates and the
-adjoint differentiates. Each species appears at most once on each side of a reaction."""
+"""General mass-action CRN model: d[X]/dt = S @ rates, its analytic Jacobian, conserved-moiety
+extraction, and dual-rail encode/decode. Backs the driven comparison net (driven.py / M4); the
+energy-based primary substrate is in energy.py. Each species appears at most once per side."""
 import numpy as np
 from dataclasses import dataclass
 from typing import List, Tuple
@@ -150,9 +241,9 @@ from scipy.linalg import null_space
 
 @dataclass(frozen=True)
 class Reaction:
-    reactants: Tuple        # ((species_index, coeff), ...)
-    products: Tuple         # ((species_index, coeff), ...)
-    k_index: int            # index into the rate-constant vector k
+    reactants: Tuple
+    products: Tuple
+    k_index: int
 
 
 @dataclass
@@ -173,8 +264,7 @@ def stoich_matrix(crn):
 
 
 def mass_action_rates(crn, x, k):
-    x = np.asarray(x, float)
-    k = np.asarray(k, float)
+    x = np.asarray(x, float); k = np.asarray(k, float)
     rates = np.empty(len(crn.reactions))
     for r, rx in enumerate(crn.reactions):
         v = k[rx.k_index]
@@ -186,20 +276,15 @@ def mass_action_rates(crn, x, k):
 
 def mass_action_rhs(crn, k):
     S = stoich_matrix(crn)
-
-    def f(t, x):
-        return S @ mass_action_rates(crn, x, k)
-    return f
+    return lambda t, x: S @ mass_action_rates(crn, x, k)
 
 
 def mass_action_jac(crn, k):
-    S = stoich_matrix(crn)
-    k = np.asarray(k, float)
+    S = stoich_matrix(crn); k = np.asarray(k, float)
 
     def J(t, x):
-        x = np.asarray(x, float)
-        n = crn.n_species
-        drates = np.zeros((len(crn.reactions), n))      # d rate_r / d x_j
+        x = np.asarray(x, float); n = crn.n_species
+        drates = np.zeros((len(crn.reactions), n))
         for r, rx in enumerate(crn.reactions):
             for (j, cj) in rx.reactants:
                 v = k[rx.k_index] * cj * x[j] ** (cj - 1)
@@ -212,33 +297,34 @@ def mass_action_jac(crn, k):
 
 
 def conservation_laws(crn):
-    """Rows span the left null space of S: vectors l with l^T S = 0, i.e. d(l.x)/dt = 0."""
-    S = stoich_matrix(crn)
-    ns = null_space(S.T)            # columns are vectors y with S^T y = 0
-    return ns.T
+    return null_space(stoich_matrix(crn).T).T
 
 
 def encode_value(v, scale=1.0):
-    """Dual-rail encode a signed value: (plus, minus), value = plus - minus, one rail zero."""
     a = scale * abs(v)
     return (a, 0.0) if v >= 0 else (0.0, a)
 
 
 def decode_rail(x, plus_idx, minus_idx):
     return float(x[plus_idx] - x[minus_idx])
+
+
+def reaction_fluxes(crn, x, k):
+    """Per-reaction rate at a state (named for the learning rules; used by driven.py)."""
+    return mass_action_rates(crn, x, k)
 ```
 
 - [ ] **Step 4: Run test to verify it passes**
 
 Run: `python -m pytest tests/test_crn.py -q`
-Expected: PASS (6 passed).
+Expected: PASS (5 passed).
 
 - [ ] **Step 5: Commit**
 
 ```bash
 git add crn.py tests/test_crn.py
 git commit -m "$(cat <<'EOF'
-feat: mass-action CRN model, RHS, Jacobian, conservation laws
+feat: general mass-action CRN model (backs the driven comparison)
 
 Co-Authored-By: Claude Opus 4.8 (1M context) <noreply@anthropic.com>
 EOF
@@ -247,140 +333,168 @@ EOF
 
 ---
 
-### Task 2: The `relax` seam (`solver.py`)
+### Task 3: The energy-based substrate (`energy.py`) — the primary
 
 **Files:**
-- Create: `solver.py`
-- Test: `tests/test_solver.py`
+- Create: `energy.py`
+- Test: `tests/test_energy.py`
 
 **Interfaces:**
-- Consumes: `mass_action_rhs`, `mass_action_jac`, `mass_action_rates` (crn).
 - Produces:
-  - `relax(crn, k, x0, clamp, t_max=300.0, rtol=1e-7, atol=1e-10, residual_tol=1e-5) -> x_ss (n_species,)`. `clamp` is `{species_index: fixed_value}` (chemostat: derivative forced to 0, value held). Raises `RuntimeError` if BDF fails or the returned state is not steady on the free species.
-  - `reaction_fluxes(crn, x, k) -> (n_reactions,)` (alias for `mass_action_rates`, named for the learning rules).
+  - `EnergyNet(n_species, groups, W_index, W_sign, n_weights, x_star)` — `groups` is a list of index-arrays (each a conserved-mass *unit*; a dual-rail pair `[plus, minus]`); `W_index[a,b]>=0` gives the trainable weight index for the species pair (symmetric, diagonal/intra-group = −1); `W_sign[a,b] ∈ {+1,−1}` realizes the `(+,−,−,+)` rail pattern so a single weight couples *unit values*; `x_star` the ideal reference (ones).
+  - `free_energy(net, x, w) -> float`; `chem_potential(net, x, w) -> (n,)` (`μ = ∂F/∂x`); `coactivity(net, x) -> (n_weights,)` (`∂F/∂w_k = value_i·value_j`); `energy_rhs(net, w, nudge=None) -> rhs(t,x)` (replicator flow; optional `nudge` adds a per-species force); `relax_energy(net, w, x0, clamp, nudge=None, **kw) -> x_ss`.
 
 - [ ] **Step 1: Write the failing test**
 
 ```python
-# tests/test_solver.py
+# tests/test_energy.py
 import numpy as np
 import pytest
-from crn import Reaction, CRN
-from solver import relax, reaction_fluxes
+from energy import (EnergyNet, free_energy, chem_potential, coactivity, energy_rhs, relax_energy)
 
 
-def _AB():
-    rxns = [Reaction(((0, 1),), ((1, 1),), 0), Reaction(((1, 1),), ((0, 1),), 1)]
-    return CRN(2, rxns, 2)
+def _two_unit_net(w_val=0.5):
+    # two dual-rail units: unit A = species {0,1}, unit B = species {2,3}; one interaction A-B.
+    n = 4
+    W_index = -np.ones((n, n), int)
+    W_sign = np.zeros((n, n))
+    # value-value coupling pattern (+,-,-,+) over rails (Ap,Bp)=+ (Am,Bm)=+ (Ap,Bm)=- (Am,Bp)=-
+    pairs = {(0, 2): +1, (1, 3): +1, (0, 3): -1, (1, 2): -1}
+    for (a, b), s in pairs.items():
+        W_index[a, b] = W_index[b, a] = 0
+        W_sign[a, b] = W_sign[b, a] = s
+    return EnergyNet(n, [np.array([0, 1]), np.array([2, 3])], W_index, W_sign, 1, np.ones(n))
 
 
-def test_reversible_reaches_equilibrium_constant():
-    # A<->B, kf=2, kr=1 => at equilibrium B/A = kf/kr = 2, total A+B conserved = 3
-    crn = _AB()
-    x = relax(crn, np.array([2.0, 1.0]), np.array([3.0, 0.0]), clamp={})
-    assert x[0] + x[1] == pytest.approx(3.0, abs=1e-6)        # conservation
-    assert x[1] / x[0] == pytest.approx(2.0, abs=1e-4)        # equilibrium constant
+def test_chem_potential_is_grad_F():
+    net = _two_unit_net(); w = np.array([0.7]); x = np.array([0.6, 0.4, 0.3, 0.7])
+    eps = 1e-6
+    fd = np.zeros(4)
+    for i in range(4):
+        xp = x.copy(); xp[i] += eps; xm = x.copy(); xm[i] -= eps
+        fd[i] = (free_energy(net, xp, w) - free_energy(net, xm, w)) / (2 * eps)
+    assert chem_potential(net, x, w) == pytest.approx(fd, abs=1e-5)
 
 
-def test_steady_residual_small():
-    crn = _AB()
-    x = relax(crn, np.array([2.0, 1.0]), np.array([3.0, 0.0]), clamp={})
-    from crn import mass_action_rhs
-    assert np.max(np.abs(mass_action_rhs(crn, np.array([2.0, 1.0]))(0, x))) < 1e-5
+def test_coactivity_is_grad_F_wrt_w():
+    net = _two_unit_net(); w = np.array([0.7]); x = np.array([0.6, 0.4, 0.3, 0.7])
+    eps = 1e-6
+    fd = (free_energy(net, x, w + eps) - free_energy(net, x, w - eps)) / (2 * eps)
+    # coactivity = value_A * value_B = (0.6-0.4)*(0.3-0.7) = 0.2 * -0.4 = -0.08
+    assert coactivity(net, x)[0] == pytest.approx(fd, abs=1e-5)
+    assert coactivity(net, x)[0] == pytest.approx(-0.08, abs=1e-9)
 
 
-def test_clamp_holds_species():
-    # clamp A at 5.0; B relaxes to kf/kr * A = 10.0
-    crn = _AB()
-    x = relax(crn, np.array([2.0, 1.0]), np.array([5.0, 0.0]), clamp={0: 5.0})
-    assert x[0] == pytest.approx(5.0)
-    assert x[1] == pytest.approx(10.0, abs=1e-4)
-
-
-def test_reaction_fluxes_at_state():
-    crn = _AB()
-    r = reaction_fluxes(crn, np.array([2.0, 3.0]), np.array([0.5, 1.0]))
-    assert r == pytest.approx([1.0, 3.0])
+def test_replicator_conserves_group_totals_and_descends_F():
+    net = _two_unit_net(); w = np.array([1.5])
+    x0 = np.array([0.5, 0.5, 0.5, 0.5])      # each unit total = 1.0
+    rhs = energy_rhs(net, w)
+    # clamp unit A to value +1 (Ap=1, Am≈0); unit B free
+    x = relax_energy(net, w, x0, clamp={0: 1.0 - 1e-6, 1: 1e-6})
+    assert x[2] + x[3] == pytest.approx(1.0, abs=1e-6)        # B's total conserved
+    # with the +1/2 F convention, positive coupling PENALIZES co-occurrence, so a clamped
+    # A=+1 drives B toward -1 (anti-aligned): x[2] < x[3]. (Learning finds task-appropriate signs.)
+    assert x[2] < x[3]
+    # F decreased from start to finish (gradient-flow Lyapunov)
+    assert free_energy(net, x, w) <= free_energy(net, x0, w) + 1e-9
 ```
 
 - [ ] **Step 2: Run test to verify it fails**
 
-Run: `python -m pytest tests/test_solver.py -q`
-Expected: FAIL with `ModuleNotFoundError: No module named 'solver'`.
+Run: `python -m pytest tests/test_energy.py -q`
+Expected: FAIL with `ModuleNotFoundError: No module named 'energy'`.
 
 - [ ] **Step 3: Write minimal implementation**
 
 ```python
-# solver.py
-"""The relax seam: integrate the mass-action ODEs to steady state with a stiff BDF solver,
-holding clamped species fixed (chemostat). Ported idiom from self-assembly/npp_cell2.py
-(relax2/relax_fast: scipy.integrate.solve_ivp(method='BDF') for stiff relaxation). The
-analytic Jacobian is passed to the solver (jac=) to speed and stabilize the stiff solve,
-and a steady-state residual gate refuses to return a non-steady state."""
+# energy.py
+"""The energy-based substrate (spec sec 2.3) -- the milestone-0 primary. A chemical
+Boltzmann/Hopfield network: dual-rail UNITS are conserved-mass groups; an entropic
+(replicator) gradient flow dx_i/dt = -x_i (mu_i - mu_bar_group) on the free energy
+
+    F(x;w) = sum_i x_i (ln(x_i/x*_i) - 1) + 1/2 sum_ab Wm[a,b] x_a x_b,
+    Wm[a,b] = W_sign[a,b] * w[W_index[a,b]]   (symmetric, intra-unit = 0)
+
+relaxes (via the BDF seam) to the constrained free-energy minimum. The (+,-,-,+) rail sign
+pattern makes a single weight couple UNIT VALUES (value = x_plus - x_minus), so
+coactivity_k = value_i * value_j = dF/dw_k. Because this is a genuine gradient flow, EP is
+rigorous and the local rule is the co-activity contrast (coupled_learning.py). This is the
+Onsager/replicator (well-mixed, detailed-balanced) reduction of a chemical reaction network."""
 import numpy as np
-from scipy.integrate import solve_ivp
-from crn import mass_action_rhs, mass_action_jac, mass_action_rates
+from dataclasses import dataclass
+
+_TINY = 1e-300
 
 
-def reaction_fluxes(crn, x, k):
-    return mass_action_rates(crn, x, k)
+@dataclass
+class EnergyNet:
+    n_species: int
+    groups: list           # list of np.ndarray of species indices (each a conserved unit)
+    W_index: np.ndarray    # (n,n) int, -1 where no trainable coupling; symmetric
+    W_sign: np.ndarray     # (n,n) float in {-1,0,+1}; symmetric
+    n_weights: int
+    x_star: np.ndarray
 
 
-def relax(crn, k, x0, clamp, t_max=300.0, rtol=1e-7, atol=1e-10, residual_tol=1e-5):
-    k = np.asarray(k, float)
-    x0 = np.asarray(x0, float).copy()
-    clamped = np.array(sorted(clamp), int) if clamp else np.array([], int)
-    for i, v in clamp.items():
-        x0[i] = v
-    f = mass_action_rhs(crn, k)
-    Jf = mass_action_jac(crn, k)
+def _w_matrix(net, w):
+    w = np.asarray(w, float)
+    Wm = np.zeros((net.n_species, net.n_species))
+    ii, jj = np.where(net.W_index >= 0)
+    Wm[ii, jj] = net.W_sign[ii, jj] * w[net.W_index[ii, jj]]
+    return Wm
 
+
+def free_energy(net, x, w):
+    x = np.asarray(x, float)
+    ideal = np.sum(x * (np.log(np.maximum(x, _TINY) / net.x_star) - 1.0))
+    inter = 0.5 * x @ _w_matrix(net, w) @ x
+    return float(ideal + inter)
+
+
+def chem_potential(net, x, w):
+    x = np.asarray(x, float)
+    return np.log(np.maximum(x, _TINY) / net.x_star) + _w_matrix(net, w) @ x
+
+
+def coactivity(net, x):
+    x = np.asarray(x, float)
+    out = np.zeros(net.n_weights)
+    ii, jj = np.where(net.W_index >= 0)
+    np.add.at(out, net.W_index[ii, jj], 0.5 * net.W_sign[ii, jj] * x[ii] * x[jj])
+    return out
+
+
+def energy_rhs(net, w, nudge=None):
+    """Replicator gradient flow. nudge (optional) is an additive per-species force on mu."""
     def rhs(t, x):
-        xx = x.copy()
-        for i, v in clamp.items():
-            xx[i] = v
-        d = f(t, xx)
-        if clamped.size:
-            d[clamped] = 0.0
-        return d
+        mu = chem_potential(net, x, w)
+        if nudge is not None:
+            mu = mu + nudge(x)
+        dx = np.zeros_like(x)
+        for g in net.groups:
+            xg = x[g]; tot = xg.sum()
+            mubar = (xg * mu[g]).sum() / tot if tot > 0 else 0.0
+            dx[g] = -xg * (mu[g] - mubar)
+        return dx
+    return rhs
 
-    def jac(t, x):
-        xx = x.copy()
-        for i, v in clamp.items():
-            xx[i] = v
-        Jm = Jf(t, xx)
-        if clamped.size:
-            Jm[clamped, :] = 0.0
-        return Jm
 
-    sol = solve_ivp(rhs, (0.0, t_max), x0, method="BDF", jac=jac,
-                    rtol=rtol, atol=atol, t_eval=[t_max])
-    if not sol.success:
-        raise RuntimeError(f"relax: BDF failed: {sol.message}")
-    xs = sol.y[:, -1]
-    for i, v in clamp.items():
-        xs[i] = v
-    res = f(0.0, xs)
-    if clamped.size:
-        res[clamped] = 0.0
-    m = float(np.max(np.abs(res))) if res.size else 0.0
-    if m > residual_tol:
-        raise RuntimeError(f"relax: not steady (max|residual|={m:.2e} > {residual_tol:.0e}); "
-                           f"raise t_max or check the network")
-    return xs
+def relax_energy(net, w, x0, clamp, nudge=None, **kw):
+    from solver import relax_ode
+    return relax_ode(energy_rhs(net, w, nudge), x0, clamp, jac=None, **kw)
 ```
 
 - [ ] **Step 4: Run test to verify it passes**
 
-Run: `python -m pytest tests/test_solver.py -q`
-Expected: PASS (4 passed). If `test_reversible_reaches_equilibrium_constant` is not steady, raise `t_max`.
+Run: `python -m pytest tests/test_energy.py -q`
+Expected: PASS (3 passed). If `test_coactivity_is_grad_F_wrt_w` fails, the `0.5`/sign in `coactivity` disagrees with `_w_matrix` — reconcile (FD is the truth). If relaxation is not steady, raise `t_max`.
 
 - [ ] **Step 5: Commit**
 
 ```bash
-git add solver.py tests/test_solver.py
+git add energy.py tests/test_energy.py
 git commit -m "$(cat <<'EOF'
-feat: relax seam over BDF with steady-state residual gate
+feat: energy-based substrate (replicator gradient flow on free energy)
 
 Co-Authored-By: Claude Opus 4.8 (1M context) <noreply@anthropic.com>
 EOF
@@ -389,158 +503,132 @@ EOF
 
 ---
 
-### Task 3: The dual-rail chemical-MLP builder (`crn.py`, append)
+### Task 4: The Hopfield-net builder (`energy.py`, append)
 
 **Files:**
-- Modify: `crn.py` (append)
-- Test: `tests/test_crn.py` (append)
+- Modify: `energy.py` (append)
+- Test: `tests/test_energy.py` (append)
 
 **Interfaces:**
 - Produces:
-  - `Layout(n_in, n_hidden, in_plus, in_minus, bias, hid_plus, hid_minus, out_plus, out_minus, trainable)` (dataclass; `in_plus[i]`/`in_minus[i]` are species indices of input `i`'s rails; `bias` is the bias species index; `out_plus`/`out_minus` are the output rail indices; `trainable` is the int array of `k`-indices the rules update).
-  - `chemical_mlp(n_in, n_hidden, gamma=1.0, k_ann=50.0, w_init=1.0, seed=0) -> (crn, layout, k0)`. Builds a 2-layer dual-rail network: input rails (clamped) + a bias rail (clamped to 1), a hidden layer with linear catalytic production from inputs (signed via differential `+`/`-` rate pairs), hidden degradation (`gamma`) and dual-rail annihilation (`k_ann`, the nonlinearity), then the same input→hidden motif from hidden→output. `k0` is the initial rate vector (degradation/annihilation fixed; trainable connection rates set to `w_init`).
-  - `input_clamp(layout, x_in, scale=1.0) -> dict` — the chemostat clamp `{species: value}` for one input pattern `x_in` (length `n_in`, values in `{-1,+1}`), including the bias rail.
-  - `base_state(crn) -> np.ndarray` — an all-zeros initial `x0` of length `n_species`.
+  - `ELayout(n_in, n_hidden, in_units, hid_units, out_unit, bias_unit, value_of)` — each `*_unit` is a `(plus_idx, minus_idx)` tuple; `bias_unit` clamped to value +1; `value_of(x, unit) -> float` decodes a unit value.
+  - `hopfield_net(n_in, n_hidden, budget=1.0, seed=0) -> (net, layout, w0)` — units: `n_in` inputs (clamped) + 1 bias (clamped +1) + `n_hidden` hidden (free) + 1 output (free). Trainable unit-unit interactions: input→hidden, bias→hidden, hidden→output, bias→output (feedforward). `w0` small random.
+  - `input_clamp(layout, x_in, budget=1.0, floor=1e-3) -> dict` — clamp each input unit's rails to encode `x_in[i] ∈ {−1,+1}` (and the bias to +1) at the given budget, with a positive floor.
+  - `init_state(net, layout, budget=1.0) -> x0` — every unit split evenly (free units start at value 0); inputs overwritten by `input_clamp`.
 
-- [ ] **Step 1: Write the failing test (append to `tests/test_crn.py`)**
+- [ ] **Step 1: Write the failing test (append to `tests/test_energy.py`)**
 
 ```python
-def test_chemical_mlp_topology_and_conservation_free_of_inputs():
-    from crn import chemical_mlp, conservation_laws
-    crn, lay, k0 = chemical_mlp(n_in=2, n_hidden=3)
-    assert len(lay.in_plus) == 2 and len(lay.hid_plus) == 3
-    assert k0.shape[0] == crn.n_rates
-    # trainable indices are a strict subset of the rate vector (degradation/annihilation fixed)
-    assert lay.trainable.max() < crn.n_rates and len(lay.trainable) < crn.n_rates
-
-
-def test_null_anchor_zero_output_separation():
-    # uniform weights + symmetric +/- rails => output ~ 0 for every input (weights, not
-    # topology, must separate). With equal +/- connection rates the net weight is zero.
+def test_hopfield_topology_and_null_anchor():
     import numpy as np
-    from crn import chemical_mlp, input_clamp, base_state, decode_rail
-    from solver import relax
-    crn, lay, k0 = chemical_mlp(n_in=2, n_hidden=3, w_init=1.0)
-    outs = []
+    from energy import hopfield_net, input_clamp, init_state, relax_energy
+    net, lay, w0 = hopfield_net(n_in=2, n_hidden=3, seed=0)
+    assert len(lay.in_units) == 2 and len(lay.hid_units) == 3
+    assert w0.shape[0] == net.n_weights and net.n_weights > 0
+    # null anchor: with all weights zero, every free unit relaxes to value 0 -> output 0
+    out = []
     for xin in ([1, 1], [1, -1], [-1, 1], [-1, -1]):
         clamp = input_clamp(lay, np.array(xin, float))
-        x = relax(crn, k0, base_state(crn), clamp)
-        outs.append(decode_rail(x, lay.out_plus, lay.out_minus))
-    assert np.allclose(outs, 0.0, atol=1e-6)
+        x = relax_energy(net, np.zeros(net.n_weights), init_state(net, lay), clamp)
+        out.append(lay.value_of(x, lay.out_unit))
+    assert np.allclose(out, 0.0, atol=1e-4)
 ```
 
 - [ ] **Step 2: Run test to verify it fails**
 
-Run: `python -m pytest tests/test_crn.py -q`
-Expected: FAIL with `ImportError: cannot import name 'chemical_mlp'`.
+Run: `python -m pytest tests/test_energy.py -q`
+Expected: FAIL with `ImportError: cannot import name 'hopfield_net'`.
 
-- [ ] **Step 3: Write minimal implementation (append to `crn.py`)**
+- [ ] **Step 3: Write minimal implementation (append to `energy.py`)**
 
 ```python
-# --- appended to crn.py ---
-from dataclasses import field
+# --- appended to energy.py ---
+from dataclasses import dataclass as _dc
 
 
-@dataclass
-class Layout:
+@_dc
+class ELayout:
     n_in: int
     n_hidden: int
-    in_plus: list
-    in_minus: list
-    bias: int
-    hid_plus: list
-    hid_minus: list
-    out_plus: int
-    out_minus: int
-    trainable: np.ndarray
+    in_units: list      # [(plus,minus), ...]
+    hid_units: list
+    out_unit: tuple
+    bias_unit: tuple
+    def value_of(self, x, unit):
+        return float(x[unit[0]] - x[unit[1]])
 
 
-def chemical_mlp(n_in, n_hidden, gamma=1.0, k_ann=50.0, w_init=1.0, seed=0):
-    """Dual-rail 2-layer mass-action net. Signed trainable weights are realized as a
-    differential pair of positive catalytic rates (k_plus feeds same-sign rail, k_minus
-    feeds opposite-sign rail; net weight = (k_plus - k_minus)/gamma). The dual-rail
-    annihilation H+ + H- -> 0 is the nonlinearity. Inputs + bias are clamped (chemostat)."""
-    # species layout
+def hopfield_net(n_in, n_hidden, budget=1.0, seed=0):
     idx = 0
-    in_plus, in_minus = [], []
+    in_units, hid_units = [], []
     for _ in range(n_in):
-        in_plus.append(idx); in_minus.append(idx + 1); idx += 2
-    bias = idx; idx += 1                                   # bias rail (clamped to 1)
-    hid_plus, hid_minus = [], []
+        in_units.append((idx, idx + 1)); idx += 2
+    bias_unit = (idx, idx + 1); idx += 2       # bias unit, clamped to value +1
     for _ in range(n_hidden):
-        hid_plus.append(idx); hid_minus.append(idx + 1); idx += 2
-    out_plus = idx; out_minus = idx + 1; idx += 2
-    n_species = idx
+        hid_units.append((idx, idx + 1)); idx += 2
+    out_unit = (idx, idx + 1); idx += 2
+    n = idx
 
-    reactions, k_vals, trainable = [], [], []
+    W_index = -np.ones((n, n), int)
+    W_sign = np.zeros((n, n))
+    counter = [0]
 
-    def add_rxn(reactants, products, k_value, is_trainable):
-        kix = len(k_vals)
-        k_vals.append(k_value)
-        if is_trainable:
-            trainable.append(kix)
-        reactions.append(Reaction(tuple(reactants), tuple(products), kix))
+    def connect(u, v):
+        k = counter[0]; counter[0] += 1
+        (up, um), (vp, vm) = u, v
+        pat = {(up, vp): +1.0, (um, vm): +1.0, (up, vm): -1.0, (um, vp): -1.0}
+        for (a, b), s in pat.items():
+            W_index[a, b] = W_index[b, a] = k
+            W_sign[a, b] = W_sign[b, a] = s
 
-    def connect(src_plus, src_minus, dst_plus, dst_minus):
-        # differential pair of catalytic productions: net dst += (k+ - k-)*(src+ - src-)
-        add_rxn(((src_plus, 1),), ((src_plus, 1), (dst_plus, 1)), w_init, True)    # k+ : +->+
-        add_rxn(((src_minus, 1),), ((src_minus, 1), (dst_minus, 1)), w_init, True)  # k+ : -->-
-        add_rxn(((src_plus, 1),), ((src_plus, 1), (dst_minus, 1)), w_init, True)    # k- : +->-
-        add_rxn(((src_minus, 1),), ((src_minus, 1), (dst_plus, 1)), w_init, True)   # k- : -->+
+    srcs = in_units + [bias_unit]
+    for u in srcs:
+        for h in hid_units:
+            connect(u, h)
+    for h in hid_units:
+        connect(h, out_unit)
+    connect(bias_unit, out_unit)
 
-    # input(+bias) -> hidden
-    srcs = list(zip(in_plus, in_minus)) + [(bias, bias)]   # bias uses one rail as both
-    for (sp, sm) in srcs:
-        for q in range(n_hidden):
-            connect(sp, sm, hid_plus[q], hid_minus[q])
-    # hidden degradation + annihilation (fixed, not trainable)
-    for q in range(n_hidden):
-        add_rxn(((hid_plus[q], 1),), (), gamma, False)
-        add_rxn(((hid_minus[q], 1),), (), gamma, False)
-        add_rxn(((hid_plus[q], 1), (hid_minus[q], 1)), (), k_ann, False)
-    # hidden(+bias) -> output
-    srcs2 = list(zip(hid_plus, hid_minus)) + [(bias, bias)]
-    for (sp, sm) in srcs2:
-        connect(sp, sm, out_plus, out_minus)
-    # output degradation + annihilation
-    add_rxn(((out_plus, 1),), (), gamma, False)
-    add_rxn(((out_minus, 1),), (), gamma, False)
-    add_rxn(((out_plus, 1), (out_minus, 1)), (), k_ann, False)
-
-    crn = CRN(n_species, reactions, len(k_vals))
-    lay = Layout(n_in, n_hidden, in_plus, in_minus, bias, hid_plus, hid_minus,
-                 out_plus, out_minus, np.array(trainable, int))
-    return crn, lay, np.array(k_vals, float)
+    groups = [np.array(u) for u in (in_units + [bias_unit] + hid_units + [out_unit])]
+    net = EnergyNet(n, groups, W_index, W_sign, counter[0], np.ones(n))
+    lay = ELayout(n_in, n_hidden, in_units, hid_units, out_unit, bias_unit)
+    rng = np.random.default_rng(seed)
+    w0 = rng.uniform(-0.3, 0.3, size=counter[0])
+    return net, lay, w0
 
 
-def input_clamp(layout, x_in, scale=1.0):
-    """Chemostat clamp for one pattern. x_in entries in {-1,+1}; bias rail clamped to 1."""
+def input_clamp(layout, x_in, budget=1.0, floor=1e-3):
     clamp = {}
     for i, v in enumerate(x_in):
-        p, m = encode_value(float(v), scale)
-        clamp[layout.in_plus[i]] = p
-        clamp[layout.in_minus[i]] = m
-    clamp[layout.bias] = 1.0
+        p = floor + (budget - 2 * floor) * (1.0 + float(v)) / 2.0
+        clamp[layout.in_units[i][0]] = p
+        clamp[layout.in_units[i][1]] = budget - p
+    bp = layout.bias_unit
+    clamp[bp[0]] = budget - floor
+    clamp[bp[1]] = floor
     return clamp
 
 
-def base_state(crn):
-    return np.zeros(crn.n_species)
+def init_state(net, layout, budget=1.0):
+    x = np.zeros(net.n_species)
+    for g in net.groups:
+        x[g] = budget / len(g)
+    return x
 ```
 
-Note on the null-anchor: with `w_init` equal on the `k+` and `k-` rails, every net weight `(k+ − k−)` is exactly 0, so the output is 0 for all inputs — the topology alone separates nothing; only trained (asymmetric) weights can. The bias "rail" reuses one species index for both `+`/`−` source slots so a single clamped bias species feeds both output rails through the differential pair (its net contribution is also 0 until trained).
+Note: the null anchor holds because with `w=0` the chemical potential is purely ideal (`μ_i = ln x_i`), so the replicator flow drives every *free* unit to an even split (value 0) regardless of the clamped inputs; only trained interactions break that symmetry. The bias unit is clamped to value +1 so a trained `bias→·` weight supplies a threshold.
 
 - [ ] **Step 4: Run test to verify it passes**
 
-Run: `python -m pytest tests/test_crn.py -q`
-Expected: PASS (8 passed).
+Run: `python -m pytest tests/test_energy.py -q`
+Expected: PASS (4 passed).
 
 - [ ] **Step 5: Commit**
 
 ```bash
-git add crn.py tests/test_crn.py
+git add energy.py tests/test_energy.py
 git commit -m "$(cat <<'EOF'
-feat: dual-rail chemical-MLP builder with differential signed weights
+feat: chemical Hopfield-net builder (dual-rail units, value-coupling weights)
 
 Co-Authored-By: Claude Opus 4.8 (1M context) <noreply@anthropic.com>
 EOF
@@ -549,18 +637,14 @@ EOF
 
 ---
 
-### Task 4: Tasks, metrics & verdict (`tasks.py`)
+### Task 5: Tasks, metrics & verdict (`tasks.py`)
 
 **Files:**
 - Create: `tasks.py`
 - Test: `tests/test_tasks.py`
 
 **Interfaces:**
-- Produces:
-  - `xor_data() -> (X (4,2), y (4,))`; `parity_data(n=3) -> (X (2**n, n), y (2**n,))`; `regression_data(n_samples=8, seed=0) -> (X (P,2), y (P,))` (smooth `y = x1*x2`). All `X` entries in `{-1,+1}` for parity/xor; targets in `{-1,+1}` for parity (`y = Π x_i`), real for regression.
-  - `separation(outputs, y) -> float` — two-sided class separation `(min positive-class output − max negative-class output) / (std(outputs)+eps)`.
-  - `task_error(outputs, y) -> float` — normalized MSE.
-  - `verdict(rule_score, ceiling_score, sign_match, rho, noise_floor, *, is_classification, k=3.0, tol=0.18, sm=0.9, rho_thresh=0.85, loosened=False) -> dict` with `status` in `PASS`/`AMBIGUOUS`/`BOUNDARY`/`FORECLOSE`.
+- Produces: `xor_data()`, `parity_data(n=3)`, `regression_data(n_samples=8, seed=0)` (continuous `y=x1*x2`); `separation(outputs, y)`; `task_error(outputs, y)`; `verdict(rule_score, ceiling_score, sign_match, rho, noise_floor, *, is_classification, k=3.0, tol=0.18, sm=0.9, rho_thresh=0.85, loosened=False)`.
 
 - [ ] **Step 1: Write the failing test**
 
@@ -571,46 +655,34 @@ import pytest
 from tasks import xor_data, parity_data, regression_data, separation, task_error, verdict
 
 
-def test_parity_targets_are_product_of_bits():
+def test_parity_is_product_of_bits():
     X, y = parity_data(3)
-    assert X.shape == (8, 3) and y.shape == (8,)
-    assert np.all(np.isin(X, [-1, 1]))
+    assert X.shape == (8, 3) and np.all(np.isin(X, [-1, 1]))
     assert y == pytest.approx(np.prod(X, axis=1))
 
 
 def test_xor_is_parity2():
     X, y = xor_data()
-    assert X.shape == (4, 2)
-    assert y == pytest.approx(np.prod(X, axis=1))
+    assert X.shape == (4, 2) and y == pytest.approx(np.prod(X, axis=1))
+
+
+def test_regression_is_continuous_product():
+    X, y = regression_data(6, seed=0)
+    assert X.shape == (6, 2) and not np.all(np.isin(X, [-1, 1]))
+    assert y == pytest.approx(X[:, 0] * X[:, 1])
 
 
 def test_separation_extremes():
     y = np.array([1, 1, -1, -1.0])
-    perfect = np.array([2.0, 3.0, -2.0, -3.0])      # classes cleanly split
-    assert separation(perfect, y) > 0
-    mixed = np.array([1.0, -1.0, 1.0, -1.0])         # interleaved
-    assert separation(mixed, y) < 0
-
-
-def test_task_error_zero_and_positive():
-    y = np.array([0.4, 0.6])
-    assert task_error(y, y) == pytest.approx(0.0)
-    assert task_error(y + 0.1, y) > 0.0
+    assert separation(np.array([2.0, 3.0, -2.0, -3.0]), y) > 0
+    assert separation(np.array([1.0, -1.0, 1.0, -1.0]), y) < 0
 
 
 def test_verdict_branches():
-    # PASS: rule reaches ceiling, aligned, separation above noise floor
-    v = verdict(0.9, 0.95, 0.97, 0.95, noise_floor=0.1, is_classification=True)
-    assert v["status"] == "PASS"
-    # BOUNDARY: ceiling separates but rule does not
-    v = verdict(0.05, 0.95, 0.2, 0.1, noise_floor=0.1, is_classification=True)
-    assert v["status"] == "BOUNDARY"
-    # FORECLOSE: even the ceiling cannot separate
-    v = verdict(0.0, 0.05, 0.0, 0.0, noise_floor=0.1, is_classification=True)
-    assert v["status"] == "FORECLOSE"
-    # AMBIGUOUS: learns + separates but only under a loosened bar
-    v = verdict(0.8, 0.95, 0.6, 0.6, noise_floor=0.1, is_classification=True, loosened=True)
-    assert v["status"] == "AMBIGUOUS"
+    assert verdict(0.9, 0.95, 0.97, 0.95, 0.1, is_classification=True)["status"] == "PASS"
+    assert verdict(0.05, 0.95, 0.2, 0.1, 0.1, is_classification=True)["status"] == "BOUNDARY"
+    assert verdict(0.0, 0.05, 0.0, 0.0, 0.1, is_classification=True)["status"] == "FORECLOSE"
+    assert verdict(0.8, 0.95, 0.6, 0.6, 0.1, is_classification=True, loosened=True)["status"] == "AMBIGUOUS"
 ```
 
 - [ ] **Step 2: Run test to verify it fails**
@@ -622,18 +694,16 @@ Expected: FAIL with `ModuleNotFoundError: No module named 'tasks'`.
 
 ```python
 # tasks.py
-"""Tasks (XOR/parity-2, parity-3, smooth regression), the two-sided separation metric and
-normalized error, and the pre-registered verdict logic. Parity uses +/-1 encoding with
-target = product of bits. The separation/verdict idioms are ported from
-self-assembly/stage1_network.py (two-sided separation; SNR-vs-noise-floor verdict)."""
+"""Tasks (XOR/parity-2, parity-3, smooth continuous regression), the two-sided separation
+metric, normalized error, and the pre-registered verdict. Parity uses +/-1 encoding,
+target = product of bits. separation/verdict idioms ported from self-assembly/stage1_network.py."""
 import numpy as np
 import itertools
 
 
 def parity_data(n=3):
     X = np.array(list(itertools.product([-1.0, 1.0], repeat=n)))
-    y = np.prod(X, axis=1)
-    return X, y
+    return X, np.prod(X, axis=1)
 
 
 def xor_data():
@@ -641,57 +711,47 @@ def xor_data():
 
 
 def regression_data(n_samples=8, seed=0):
-    """Smooth analog multiplication y = x1*x2 with CONTINUOUS inputs -- the near-equilibrium
-    probe for the keystone (spec sec 11.1): weak, continuous drive is where the coupled-
-    learning contrast is most likely to track the gradient."""
+    """Smooth analog multiplication with CONTINUOUS inputs -- the near-equilibrium keystone
+    probe (spec sec 11.1)."""
     rng = np.random.default_rng(seed)
     X = rng.uniform(-1.0, 1.0, size=(n_samples, 2))
-    y = X[:, 0] * X[:, 1]
-    return X, y
+    return X, X[:, 0] * X[:, 1]
 
 
 def separation(outputs, y):
-    outputs = np.asarray(outputs, float)
-    y = np.asarray(y, float)
+    outputs = np.asarray(outputs, float); y = np.asarray(y, float)
     pos, neg = outputs[y > 0], outputs[y < 0]
     if pos.size == 0 or neg.size == 0:
         return 0.0
-    gap = pos.min() - neg.max()
-    return float(gap / (outputs.std() + 1e-12))
+    return float((pos.min() - neg.max()) / (outputs.std() + 1e-12))
 
 
 def task_error(outputs, y):
-    outputs = np.asarray(outputs, float)
-    y = np.asarray(y, float)
+    outputs = np.asarray(outputs, float); y = np.asarray(y, float)
     return float(np.mean((outputs - y) ** 2) / (np.var(y) + 1e-12))
 
 
 def verdict(rule_score, ceiling_score, sign_match, rho, noise_floor, *,
             is_classification, k=3.0, tol=0.18, sm=0.9, rho_thresh=0.85, loosened=False):
-    """rule_score/ceiling_score are separation (classification, higher=better) or
-    1/(1+error) proxies (regression). PASS requires the rule to reach the ceiling, clear
-    the noise floor (classification), and align (coupled-learning). A loosened-bar result
-    that still learns lands on AMBIGUOUS, never PASS (spec sec 3.1 / 5.3)."""
     if is_classification:
-        ceiling_separates = ceiling_score >= k * noise_floor
-        rule_separates = rule_score >= k * noise_floor
+        ceiling_ok = ceiling_score >= k * noise_floor
+        rule_ok = rule_score >= k * noise_floor
     else:
-        ceiling_separates = ceiling_score >= 0.5
-        rule_separates = rule_score >= 0.5
+        ceiling_ok = ceiling_score >= 0.5
+        rule_ok = rule_score >= 0.5
     reaches = rule_score >= ceiling_score * (1.0 - tol)
     aligned = (sign_match >= sm) and (rho >= rho_thresh)
-
-    if not ceiling_separates:
+    if not ceiling_ok:
         status = "FORECLOSE"
-    elif rule_separates and reaches and aligned and not loosened:
+    elif rule_ok and reaches and aligned and not loosened:
         status = "PASS"
-    elif rule_separates and (reaches or loosened):
+    elif rule_ok and (reaches or loosened):
         status = "AMBIGUOUS"
     else:
         status = "BOUNDARY"
-    return {"status": status, "rule_score": float(rule_score),
-            "ceiling_score": float(ceiling_score), "sign_match": float(sign_match),
-            "rho": float(rho), "noise_floor": float(noise_floor), "loosened": bool(loosened)}
+    return {"status": status, "rule_score": float(rule_score), "ceiling_score": float(ceiling_score),
+            "sign_match": float(sign_match), "rho": float(rho),
+            "noise_floor": float(noise_floor), "loosened": bool(loosened)}
 ```
 
 - [ ] **Step 4: Run test to verify it passes**
@@ -704,7 +764,7 @@ Expected: PASS (5 passed).
 ```bash
 git add tasks.py tests/test_tasks.py
 git commit -m "$(cat <<'EOF'
-feat: tasks, two-sided separation, normalized error, verdict logic
+feat: tasks, two-sided separation, error, verdict logic
 
 Co-Authored-By: Claude Opus 4.8 (1M context) <noreply@anthropic.com>
 EOF
@@ -713,14 +773,14 @@ EOF
 
 ---
 
-### Task 5: The audit hook (`audit.py`)
+### Task 6: The audit hook (`audit.py`)
 
 **Files:**
 - Create: `audit.py`
 - Test: `tests/test_audit.py`
 
 **Interfaces:**
-- Produces: constants `OFFLINE`, `PHYSICS_LOCAL`, `CO_LOCATED`, `HALF_CO_LOCATED`; `AuditLog` with `.record(provenance, n=1)`, `.summary() -> dict`, `.assert_pure(provenance) -> True | raises`.
+- Produces: constants `OFFLINE`, `PHYSICS_LOCAL`, `CO_LOCATED`, `HALF_CO_LOCATED`; `AuditLog.record(provenance, n=1)`, `.summary()`, `.assert_pure(provenance)`.
 
 - [ ] **Step 1: Write the failing test**
 
@@ -731,28 +791,21 @@ from audit import AuditLog, OFFLINE, PHYSICS_LOCAL, CO_LOCATED, HALF_CO_LOCATED
 
 
 def test_pure_physics_local():
-    log = AuditLog()
-    log.record(PHYSICS_LOCAL, 40)
-    log.record(PHYSICS_LOCAL, 40)
+    log = AuditLog(); log.record(PHYSICS_LOCAL, 40); log.record(PHYSICS_LOCAL, 40)
     assert log.summary()["fraction"][PHYSICS_LOCAL] == pytest.approx(1.0)
     assert log.assert_pure(PHYSICS_LOCAL) is True
 
 
 def test_mixed_run_flagged():
-    log = AuditLog()
-    log.record(CO_LOCATED, 5)
-    log.record(HALF_CO_LOCATED, 5)
+    log = AuditLog(); log.record(CO_LOCATED, 5); log.record(HALF_CO_LOCATED, 5)
     with pytest.raises(AssertionError):
         log.assert_pure(CO_LOCATED)
 
 
 def test_summary_counts():
-    log = AuditLog()
-    log.record(OFFLINE, 7)
-    log.record(PHYSICS_LOCAL, 3)
+    log = AuditLog(); log.record(OFFLINE, 7); log.record(PHYSICS_LOCAL, 3)
     s = log.summary()
-    assert s["counts"][OFFLINE] == 7 and s["counts"][PHYSICS_LOCAL] == 3
-    assert s["total"] == 10
+    assert s["counts"][OFFLINE] == 7 and s["counts"][PHYSICS_LOCAL] == 3 and s["total"] == 10
 ```
 
 - [ ] **Step 2: Run test to verify it fails**
@@ -764,8 +817,8 @@ Expected: FAIL with `ModuleNotFoundError: No module named 'audit'`.
 
 ```python
 # audit.py
-"""The audit hook: makes "who computes the update?" a logged, checkable fact. Every weight
-change is tagged at its source. Headline runs assert their provenance is pure (spec sec 6)."""
+"""The audit hook: makes "who computes the update?" a logged, checkable fact. Headline runs
+assert their provenance is pure (spec sec 6)."""
 
 OFFLINE = "offline"
 PHYSICS_LOCAL = "physics-local"
@@ -791,8 +844,7 @@ class AuditLog:
         return {"counts": counts, "total": total, "fraction": frac}
 
     def assert_pure(self, provenance):
-        s = self.summary()
-        other = {p: c for p, c in s["counts"].items() if p != provenance and c > 0}
+        other = {p: c for p, c in self.summary()["counts"].items() if p != provenance and c > 0}
         if other:
             raise AssertionError(f"run not pure {provenance!r}: also saw {other}")
         return True
@@ -817,20 +869,20 @@ EOF
 
 ---
 
-### Task 6: Adjoint gradient, FD cross-check, alignment (`baselines.py`)
+### Task 7: Forward, FD gradient, alignment & offline ceiling (`baselines.py`)
 
 **Files:**
 - Create: `baselines.py`
 - Test: `tests/test_baselines.py`
 
 **Interfaces:**
-- Consumes: `relax` (solver); `stoich_matrix`, `mass_action_jac`, `mass_action_rates`, `decode_rail` (crn); `input_clamp`, `base_state` (crn); `task_error` (tasks).
+- Consumes: `relax_energy`, `init_state`, `input_clamp` (energy); `ELayout` value decode; `OFFLINE`/`AuditLog` (audit); `separation` (tasks).
 - Produces:
-  - `forward_outputs(crn, k, lay, X, scale=1.0) -> outputs (P,)` — relax each pattern (inputs clamped, output free), decode the output rail.
-  - `loss(crn, k, lay, X, y, scale=1.0) -> float` — `0.5 * mean_p (out_p - y_p)^2`.
-  - `adjoint_gradient(crn, k, lay, X, y, scale=1.0) -> grad (len(trainable),)` — `dL/dk` over the trainable indices, by the steady-state adjoint.
-  - `fd_gradient(crn, k, lay, X, y, scale=1.0, eps=1e-6) -> grad (len(trainable),)` — central-difference cross-check.
+  - `forward_outputs(net, w, lay, X) -> (P,)` — relax each pattern (inputs clamped), decode the output unit value.
+  - `loss(net, w, lay, X, y) -> float` (`0.5·mean (out−y)²`).
+  - `fd_gradient(net, w, lay, X, y, eps=1e-5) -> (n_weights,)` — central-difference `dL/dw` (the keystone oracle).
   - `gradient_alignment(a, b) -> {sign_match, rho, cosine}`.
+  - `offline_fit(net, w0, lay, X, y, *, w_max=8.0, maxiter=200, audit=None, use_de=False) -> {w, loss, outputs}`.
 
 - [ ] **Step 1: Write the failing test**
 
@@ -838,31 +890,29 @@ EOF
 # tests/test_baselines.py
 import numpy as np
 import pytest
-from crn import chemical_mlp
-from tasks import xor_data
-from baselines import adjoint_gradient, fd_gradient, gradient_alignment
-
-
-def test_adjoint_matches_finite_difference():
-    crn, lay, k0 = chemical_mlp(n_in=2, n_hidden=2, seed=0)
-    # break the +/- symmetry so the gradient is nontrivial
-    rng = np.random.default_rng(1)
-    k = k0.copy()
-    k[lay.trainable] = rng.uniform(0.3, 1.5, size=len(lay.trainable))
-    X, y = xor_data()
-    ga = adjoint_gradient(crn, k, lay, X, y)
-    fd = fd_gradient(crn, k, lay, X, y)
-    assert ga == pytest.approx(fd, abs=1e-4)
+from energy import hopfield_net
+from tasks import xor_data, separation
+from baselines import forward_outputs, fd_gradient, gradient_alignment, offline_fit
 
 
 def test_gradient_alignment_extremes():
     v = np.array([1.0, -2.0, 3.0, -0.5])
-    same = gradient_alignment(v, v)
-    assert same["sign_match"] == pytest.approx(1.0)
-    assert same["cosine"] == pytest.approx(1.0)
-    opp = gradient_alignment(v, -v)
-    assert opp["sign_match"] == pytest.approx(0.0)
-    assert opp["cosine"] == pytest.approx(-1.0)
+    assert gradient_alignment(v, v)["cosine"] == pytest.approx(1.0)
+    assert gradient_alignment(v, -v)["sign_match"] == pytest.approx(0.0)
+
+
+def test_fd_gradient_finite_and_shaped():
+    net, lay, w0 = hopfield_net(2, 3, seed=0)
+    X, y = xor_data()
+    g = fd_gradient(net, w0, lay, X, y)
+    assert g.shape == (net.n_weights,) and np.all(np.isfinite(g))
+
+
+def test_offline_separates_xor():
+    net, lay, w0 = hopfield_net(2, 4, seed=0)
+    X, y = xor_data()
+    res = offline_fit(net, w0, lay, X, y, maxiter=400)
+    assert separation(res["outputs"], y) > 0.0
 ```
 
 - [ ] **Step 2: Run test to verify it fails**
@@ -874,71 +924,34 @@ Expected: FAIL with `ModuleNotFoundError: No module named 'baselines'`.
 
 ```python
 # baselines.py
-"""The offline 'CPU computes the update' control plus the gradient machinery the keystone
-needs. The true loss gradient is the steady-state adjoint (dL/dk = -lambda^T dF/dk, one
-linear solve through the mass-action Jacobian, reused across all trainable params), and is
-validated against finite differences (the source of truth for sign/magnitude). Loss
-L = 0.5 * mean_patterns (out - target)^2, out = [out+] - [out-]."""
+"""Forward pass + offline 'CPU computes the update' ceiling for the energy-based net, plus the
+finite-difference true gradient (the keystone oracle) and alignment stats. Loss
+L = 0.5 * mean_patterns (out - y)^2, out = output-unit value at the relaxed equilibrium."""
 import numpy as np
-from crn import stoich_matrix, mass_action_jac, mass_action_rates, decode_rail, input_clamp, base_state
-from solver import relax
+from energy import relax_energy, init_state, input_clamp
+from scipy.optimize import minimize, differential_evolution
+from audit import OFFLINE
 
 
-def _free_indices(crn, clamp):
-    return np.array([i for i in range(crn.n_species) if i not in clamp], int)
-
-
-def forward_outputs(crn, k, lay, X, scale=1.0):
+def forward_outputs(net, w, lay, X):
     outs = np.empty(len(X))
     for p, xin in enumerate(X):
-        x = relax(crn, k, base_state(crn), input_clamp(lay, xin, scale))
-        outs[p] = decode_rail(x, lay.out_plus, lay.out_minus)
+        x = relax_energy(net, w, init_state(net, lay), input_clamp(lay, np.asarray(xin, float)))
+        outs[p] = lay.value_of(x, lay.out_unit)
     return outs
 
 
-def loss(crn, k, lay, X, y, scale=1.0):
-    outs = forward_outputs(crn, k, lay, X, scale)
-    return float(0.5 * np.mean((outs - y) ** 2))
+def loss(net, w, lay, X, y):
+    return float(0.5 * np.mean((forward_outputs(net, w, lay, X) - y) ** 2))
 
 
-def adjoint_gradient(crn, k, lay, X, y, scale=1.0):
-    k = np.asarray(k, float)
-    S = stoich_matrix(crn)
-    Jfun = mass_action_jac(crn, k)
-    P = len(X)
-    grad = np.zeros(len(lay.trainable))
-    for p, xin in enumerate(X):
-        clamp = input_clamp(lay, xin, scale)
-        free = _free_indices(crn, clamp)
-        fpos = {int(s): j for j, s in enumerate(free)}
-        x = relax(crn, k, base_state(crn), clamp)
-        J = Jfun(0.0, x)
-        Jff = J[np.ix_(free, free)]
-        out = decode_rail(x, lay.out_plus, lay.out_minus)
-        e = (out - y[p]) / P                                  # d(mean loss)/d out
-        dLdx = np.zeros(len(free))
-        dLdx[fpos[lay.out_plus]] += e
-        dLdx[fpos[lay.out_minus]] -= e
-        lam = np.linalg.solve(Jff.T, dLdx)                    # Jff^T lambda = dL/dx_free
-        # dF/dk_r restricted to free rows: S[free, r] * activity_r, activity_r = rate_r/k_r
-        rates = mass_action_rates(crn, x, k)
-        for gi, r in enumerate(lay.trainable):
-            rx = crn.reactions[r]
-            kr = k[rx.k_index]
-            activity = rates[r] / kr if kr != 0 else 0.0
-            dFdk_free = S[free, r] * activity
-            grad[gi] += -lam @ dFdk_free
-    return grad
-
-
-def fd_gradient(crn, k, lay, X, y, scale=1.0, eps=1e-6):
-    k = np.asarray(k, float)
-    grad = np.zeros(len(lay.trainable))
-    for gi, r in enumerate(lay.trainable):
-        kp = k.copy(); kp[r] += eps
-        km = k.copy(); km[r] -= eps
-        grad[gi] = (loss(crn, kp, lay, X, y, scale) - loss(crn, km, lay, X, y, scale)) / (2 * eps)
-    return grad
+def fd_gradient(net, w, lay, X, y, eps=1e-5):
+    w = np.asarray(w, float)
+    g = np.zeros(net.n_weights)
+    for k in range(net.n_weights):
+        wp = w.copy(); wp[k] += eps; wm = w.copy(); wm[k] -= eps
+        g[k] = (loss(net, wp, lay, X, y) - loss(net, wm, lay, X, y)) / (2 * eps)
+    return g
 
 
 def gradient_alignment(a, b):
@@ -947,110 +960,36 @@ def gradient_alignment(a, b):
     rho = float(np.corrcoef(a, b)[0, 1]) if a.std() > 0 and b.std() > 0 else 0.0
     cosine = float(a @ b / (np.linalg.norm(a) * np.linalg.norm(b) + 1e-12))
     return {"sign_match": sign_match, "rho": rho, "cosine": cosine}
-```
-
-- [ ] **Step 4: Run test to verify it passes**
-
-Run: `python -m pytest tests/test_baselines.py -q`
-Expected: PASS (2 passed). If `test_adjoint_matches_finite_difference` fails by a global sign, flip the sign of the `grad[gi] += -lam @ dFdk_free` accumulation — **FD is the source of truth** (Global Constraints). If it fails by magnitude, check the `1/P` mean factor matches `loss`.
-
-- [ ] **Step 5: Commit**
-
-```bash
-git add baselines.py tests/test_baselines.py
-git commit -m "$(cat <<'EOF'
-feat: steady-state adjoint gradient + FD cross-check + alignment
-
-Co-Authored-By: Claude Opus 4.8 (1M context) <noreply@anthropic.com>
-EOF
-)"
-```
-
----
-
-### Task 7: Offline optimizer ceiling + representability gate (`baselines.py`, append)
-
-**Files:**
-- Modify: `baselines.py` (append)
-- Test: `tests/test_baselines.py` (append)
-
-**Interfaces:**
-- Consumes: `adjoint_gradient`, `loss`, `forward_outputs` (baselines); `OFFLINE`, `AuditLog` (audit); `separation` (tasks).
-- Produces: `offline_fit(crn, k0, lay, X, y, *, w_min=1e-4, w_max=50.0, maxiter=200, scale=1.0, audit=None, use_de=False) -> {k, loss, outputs}` — minimize the loss over the trainable indices with L-BFGS-B (adjoint gradient) or `differential_evolution` (`use_de=True`, gradient-free, for parity if L-BFGS-B stalls). Tags every evaluation `OFFLINE` in the audit.
-
-- [ ] **Step 1: Write the failing test (append to `tests/test_baselines.py`)**
-
-```python
-def test_offline_separates_xor():
-    import numpy as np
-    from crn import chemical_mlp
-    from tasks import xor_data, separation
-    from baselines import offline_fit, forward_outputs
-    crn, lay, k0 = chemical_mlp(n_in=2, n_hidden=4, seed=0)
-    X, y = xor_data()
-    res = offline_fit(crn, k0, lay, X, y, maxiter=300)
-    outs = res["outputs"]
-    # the ceiling should separate XOR: positive class outputs above negative class
-    assert separation(outs, y) > 0.0
-```
-
-- [ ] **Step 2: Run test to verify it fails**
-
-Run: `python -m pytest tests/test_baselines.py::test_offline_separates_xor -q`
-Expected: FAIL with `ImportError: cannot import name 'offline_fit'`.
-
-- [ ] **Step 3: Write minimal implementation (append to `baselines.py`)**
-
-```python
-# --- appended to baselines.py ---
-from scipy.optimize import minimize, differential_evolution
-from audit import OFFLINE
 
 
-def offline_fit(crn, k0, lay, X, y, *, w_min=1e-4, w_max=50.0, maxiter=200,
-                scale=1.0, audit=None, use_de=False):
-    """Offline ceiling: fit trainable rate constants to the task. The CPU computes the
-    update (audit-tagged OFFLINE) -- this is the representability control, not learning."""
-    k = np.asarray(k0, float).copy()
-    tr = lay.trainable
-
-    def setk(theta):
-        kk = k.copy()
-        kk[tr] = np.clip(theta, w_min, w_max)
-        return kk
-
-    def fobj(theta):
+def offline_fit(net, w0, lay, X, y, *, w_max=8.0, maxiter=200, audit=None, use_de=False):
+    def fobj(w):
         if audit is not None:
-            audit.record(OFFLINE, len(tr))
-        return loss(crn, setk(theta), lay, X, y, scale)
-
+            audit.record(OFFLINE, net.n_weights)
+        return loss(net, w, lay, X, y)
     if use_de:
-        bounds = [(w_min, w_max)] * len(tr)
-        r = differential_evolution(fobj, bounds, maxiter=maxiter, tol=1e-8, seed=0, polish=True)
-        theta = r.x
+        r = differential_evolution(fobj, [(-w_max, w_max)] * net.n_weights,
+                                   maxiter=maxiter, tol=1e-8, seed=0, polish=True)
+        w = r.x
     else:
-        def fgrad(theta):
-            return adjoint_gradient(crn, setk(theta), lay, X, y, scale)
-        r = minimize(fobj, k[tr], jac=fgrad, method="L-BFGS-B",
-                     bounds=[(w_min, w_max)] * len(tr), options={"maxiter": maxiter})
-        theta = r.x
-
-    kbest = setk(theta)
-    return {"k": kbest, "loss": loss(crn, kbest, lay, X, y, scale),
-            "outputs": forward_outputs(crn, kbest, lay, X, scale)}
+        r = minimize(fobj, np.asarray(w0, float), jac=lambda w: fd_gradient(net, w, lay, X, y),
+                     method="L-BFGS-B", bounds=[(-w_max, w_max)] * net.n_weights,
+                     options={"maxiter": maxiter})
+        w = r.x
+    return {"w": w, "loss": loss(net, w, lay, X, y), "outputs": forward_outputs(net, w, lay, X)}
 ```
 
 - [ ] **Step 4: Run test to verify it passes**
 
 Run: `python -m pytest tests/test_baselines.py -q`
-Expected: PASS (3 passed). If L-BFGS-B fails to separate XOR, re-run with `use_de=True` in the test, or increase `n_hidden`. **This is the representability probe (spec §11.3):** if neither L-BFGS-B nor DE separates parity-3 later, that is a representational FORECLOSE — grow `n_hidden`/nonlinearity or record the foreclosure with its binding constraint.
+Expected: PASS (3 passed). If XOR doesn't separate with L-BFGS-B, re-run with `use_de=True` or raise `n_hidden`. **Representability gate (spec §11.1 Rung 0 / §11.3):** run `offline_fit` on parity-3 (`hopfield_net(3, H)`) before any learning rule — if neither L-BFGS-B nor DE separates it for growing `H`, escape to M4 (driven net) or record a representational FORECLOSE.
 
 - [ ] **Step 5: Commit**
 
 ```bash
 git add baselines.py tests/test_baselines.py
 git commit -m "$(cat <<'EOF'
-feat: offline-optimizer ceiling (representability gate)
+feat: energy-net forward, FD gradient, alignment, offline ceiling
 
 Co-Authored-By: Claude Opus 4.8 (1M context) <noreply@anthropic.com>
 EOF
@@ -1061,8 +1000,6 @@ EOF
 
 ## Milestone 1 — the keystone: chemical coupled-learning (Tasks 8–9)
 
-*The heart. Build the two-phase contrastive rule, then measure whether its local update tracks the true gradient as β→0.*
-
 ---
 
 ### Task 8: The coupled-learning rule (`coupled_learning.py`)
@@ -1072,12 +1009,12 @@ EOF
 - Test: `tests/test_coupled_learning.py`
 
 **Interfaces:**
-- Consumes: `relax`, `reaction_fluxes` (solver); `input_clamp`, `base_state`, `decode_rail` (crn); `OFFLINE`/`PHYSICS_LOCAL`/`AuditLog` (audit); `forward_outputs`, `loss` (baselines); `task_error`/`separation` (tasks).
+- Consumes: `relax_energy`, `init_state`, `input_clamp`, `coactivity` (energy); `PHYSICS_LOCAL`/`AuditLog`; `forward_outputs` (baselines); `task_error` (tasks).
 - Produces:
-  - `free_phase(crn, k, lay, xin, scale=1.0) -> (x_ss, fluxes)` — inputs clamped, output free.
-  - `nudged_phase(crn, k, lay, xin, target, beta, free_out, scale=1.0) -> (x_ss, fluxes)` — additionally clamp the output rail toward `free_out + beta*(target - free_out)`.
-  - `local_update(crn, k, lay, X, y, beta, eta, scale=1.0, audit=None) -> dtheta (len(trainable),)` — `(eta/beta) * mean_p [ fluxes_nudged - fluxes_free ]` on the trainable reactions.
-  - `train(crn, k0, lay, X, y, *, beta, eta, epochs, w_min=1e-4, w_max=50.0, scale=1.0, audit=None) -> {k, history, outputs}`.
+  - `free_phase(net, w, lay, xin) -> (x, coact)` — inputs clamped, relax; return state + co-activities.
+  - `nudged_phase(net, w, lay, xin, target, beta, free_out) -> (x, coact)` — add the weak output conjugate force `β·(value−target)` on the output rails, relax.
+  - `local_update(net, w, lay, X, y, beta, eta, audit=None) -> dw` — `(η/β)·mean_p[coact_nudged − coact_free]`.
+  - `train(net, w0, lay, X, y, *, beta, eta, epochs, w_max=8.0, audit=None) -> {w, history, outputs}`.
 
 - [ ] **Step 1: Write the failing test**
 
@@ -1085,33 +1022,30 @@ EOF
 # tests/test_coupled_learning.py
 import numpy as np
 import pytest
-from crn import chemical_mlp
-from tasks import xor_data, task_error
+from energy import hopfield_net
+from tasks import xor_data
 from coupled_learning import free_phase, nudged_phase, train
 from audit import AuditLog, PHYSICS_LOCAL
 
 
 def test_nudge_moves_output_toward_target():
-    crn, lay, k0 = chemical_mlp(n_in=2, n_hidden=3, seed=0)
-    k = k0.copy()
-    rng = np.random.default_rng(2)
-    k[lay.trainable] = rng.uniform(0.3, 1.5, size=len(lay.trainable))
+    net, lay, w0 = hopfield_net(2, 3, seed=1)
+    w = w0 + 0.5
     xin = np.array([1.0, -1.0])
-    xf, _ = free_phase(crn, k, lay, xin)
-    from crn import decode_rail
-    free_out = decode_rail(xf, lay.out_plus, lay.out_minus)
-    target = free_out + 1.0
-    xn, _ = nudged_phase(crn, k, lay, xin, target, beta=0.1, free_out=free_out)
-    nud_out = decode_rail(xn, lay.out_plus, lay.out_minus)
-    assert free_out < nud_out <= target + 1e-9
+    xf, _ = free_phase(net, w, lay, xin)
+    free_out = lay.value_of(xf, lay.out_unit)
+    target = free_out + 0.5
+    xn, _ = nudged_phase(net, w, lay, xin, target, beta=0.3, free_out=free_out)
+    nud_out = lay.value_of(xn, lay.out_unit)
+    assert free_out < nud_out <= target + 1e-6
 
 
 def test_training_runs_and_is_physics_local():
-    crn, lay, k0 = chemical_mlp(n_in=2, n_hidden=4, seed=0)
+    net, lay, w0 = hopfield_net(2, 4, seed=0)
     X, y = xor_data()
     audit = AuditLog()
-    res = train(crn, k0, lay, X, y, beta=0.05, eta=0.2, epochs=40, audit=audit)
-    assert len(res["history"]) == 40
+    res = train(net, w0, lay, X, y, beta=0.1, eta=0.3, epochs=30, audit=audit)
+    assert len(res["history"]) == 30
     assert audit.assert_pure(PHYSICS_LOCAL) is True
 ```
 
@@ -1124,77 +1058,74 @@ Expected: FAIL with `ModuleNotFoundError: No module named 'coupled_learning'`.
 
 ```python
 # coupled_learning.py
-"""The heart: the two-phase chemical coupled-learning rule (Stern/Hexner/Rocks/Liu PRX 2021
-form; eqprop limit, Scellier-Bengio 2017). Free phase clamps inputs; nudged phase also
-drives the output rail a small step toward the target; each trainable reaction updates from
-the LOCAL flux contrast between the two relaxed states. No global error signal touches a
-weight -- the audit point made concrete. The exact local observable (steady-state reaction
-flux) is the spec's default; if the keystone (Task 9) shows poor alignment, switch to the
-integrated extent and re-run -- FD is the arbiter, do not fudge to force a pass."""
+"""The heart: chemical coupled-learning (equilibrium propagation; Scellier-Bengio 2017) on the
+energy-based gradient-flow substrate. Free phase clamps inputs; nudged phase adds a weak
+conjugate force pulling the output value toward the target; each interaction weight updates
+from the LOCAL co-activity contrast Delta<value_i value_j>. Because the substrate is a genuine
+gradient flow, dw = (eta/beta)(coact_nudged - coact_free) -> -eta * grad L as beta -> 0
+(rigorous; the keystone proves it). No global error signal touches a weight."""
 import numpy as np
-from solver import relax, reaction_fluxes
-from crn import input_clamp, base_state, decode_rail
+from energy import relax_energy, init_state, input_clamp, coactivity
 from audit import PHYSICS_LOCAL
 from baselines import forward_outputs
 
 
-def free_phase(crn, k, lay, xin, scale=1.0):
-    x = relax(crn, k, base_state(crn), input_clamp(lay, xin, scale))
-    return x, reaction_fluxes(crn, x, k)
+def free_phase(net, w, lay, xin):
+    x = relax_energy(net, w, init_state(net, lay), input_clamp(lay, np.asarray(xin, float)))
+    return x, coactivity(net, x)
 
 
-def nudged_phase(crn, k, lay, xin, target, beta, free_out, scale=1.0):
-    clamp = input_clamp(lay, xin, scale)
-    nud = free_out + beta * (target - free_out)
-    # clamp the output rail to the nudged value (dual rail: put it all on the sign of nud)
-    if nud >= 0:
-        clamp[lay.out_plus] = nud; clamp[lay.out_minus] = 0.0
-    else:
-        clamp[lay.out_plus] = 0.0; clamp[lay.out_minus] = -nud
-    x = relax(crn, k, base_state(crn), clamp)
-    return x, reaction_fluxes(crn, x, k)
+def nudged_phase(net, w, lay, xin, target, beta, free_out):
+    op, om = lay.out_unit
+
+    def nudge(x):
+        f = np.zeros_like(x)
+        val = x[op] - x[om]
+        force = beta * (val - target)          # d/dx of (beta/2)(val - target)^2
+        f[op] += force
+        f[om] -= force
+        return f
+    x = relax_energy(net, w, init_state(net, lay), input_clamp(lay, np.asarray(xin, float)), nudge=nudge)
+    return x, coactivity(net, x)
 
 
-def local_update(crn, k, lay, X, y, beta, eta, scale=1.0, audit=None):
-    tr = lay.trainable
-    contrast = np.zeros(len(tr))
+def local_update(net, w, lay, X, y, beta, eta, audit=None):
+    contrast = np.zeros(net.n_weights)
     P = len(X)
     for p, xin in enumerate(X):
-        xf, sf = free_phase(crn, k, lay, xin, scale)
-        free_out = decode_rail(xf, lay.out_plus, lay.out_minus)
-        xn, sn = nudged_phase(crn, k, lay, xin, y[p], beta, free_out, scale)
-        contrast += (sn[tr] - sf[tr])
+        xf, cf = free_phase(net, w, lay, xin)
+        free_out = lay.value_of(xf, lay.out_unit)
+        xn, cn = nudged_phase(net, w, lay, xin, y[p], beta, free_out)
+        contrast += (cn - cf)
     contrast /= P
     if audit is not None:
-        audit.record(PHYSICS_LOCAL, len(tr))
+        audit.record(PHYSICS_LOCAL, net.n_weights)
     return (eta / beta) * contrast
 
 
-def train(crn, k0, lay, X, y, *, beta, eta, epochs, w_min=1e-4, w_max=50.0, scale=1.0, audit=None):
+def train(net, w0, lay, X, y, *, beta, eta, epochs, w_max=8.0, audit=None):
     from tasks import task_error
-    k = np.asarray(k0, float).copy()
-    tr = lay.trainable
+    w = np.asarray(w0, float).copy()
     history = []
     for _ in range(epochs):
-        outs = forward_outputs(crn, k, lay, X, scale)
-        history.append(task_error(outs, y))
-        dtheta = local_update(crn, k, lay, X, y, beta, eta, scale, audit=audit)
-        k[tr] = np.clip(k[tr] + dtheta, w_min, w_max)
-    outs = forward_outputs(crn, k, lay, X, scale)
-    return {"k": k, "history": history, "outputs": outs}
+        history.append(task_error(forward_outputs(net, w, lay, X), y))
+        w = np.clip(w + local_update(net, w, lay, X, y, beta, eta, audit=audit), -w_max, w_max)
+    return {"w": w, "history": history, "outputs": forward_outputs(net, w, lay, X)}
 ```
+
+Sign note: the nudge `force = β·(val − target)` *raises* `F` for being far from target; the contrast `coact_nudged − coact_free` then descends `L` (verified in Task 9). If Task 9's sign-match is ~0, flip the contrast sign here — **FD is the truth**.
 
 - [ ] **Step 4: Run test to verify it passes**
 
 Run: `python -m pytest tests/test_coupled_learning.py -q`
-Expected: PASS (2 passed). `test_training_runs_and_is_physics_local` only asserts the loop runs and stays physics-local — **whether it reduces error is the Task 9/11 measurement**, not asserted here.
+Expected: PASS (2 passed).
 
 - [ ] **Step 5: Commit**
 
 ```bash
 git add coupled_learning.py tests/test_coupled_learning.py
 git commit -m "$(cat <<'EOF'
-feat: two-phase chemical coupled-learning rule (the heart)
+feat: chemical coupled-learning rule (co-activity contrast, the heart)
 
 Co-Authored-By: Claude Opus 4.8 (1M context) <noreply@anthropic.com>
 EOF
@@ -1203,62 +1134,66 @@ EOF
 
 ---
 
-### Task 9: KEYSTONE — does the local update track the true gradient? (measurement)
+### Task 9: KEYSTONE — the EP update equals the true gradient (hard test)
 
 **Files:**
 - Modify: `tests/test_coupled_learning.py` (append)
-- Create: `docs/superpowers/findings/2026-06-18-keystone-alignment.md` (the measurement record)
+- Create: `docs/superpowers/findings/2026-06-18-keystone-alignment.md`
 
 **Interfaces:**
-- Consumes: `local_update` (coupled_learning); `adjoint_gradient`, `gradient_alignment` (baselines).
+- Consumes: `local_update` (coupled_learning); `fd_gradient`, `gradient_alignment` (baselines).
 
-**This is a MEASUREMENT task (Global Constraints).** It records whether the chemical contrast aligns with `−∇L` as β→0. A strong result supports PASS; a weak result is the spec's risk §11.1 finding (a driven, non-equilibrium CRN need not be a gradient flow) — documented, **not** fudged. The hard-pass part of the test is only that alignment is *measurable and improves toward small β on the friendly smooth task*; the numeric threshold is recorded, and the §3.1 contingency governs any loosening.
+**This is a HARD test (spec §5.2).** On the gradient-flow energy substrate EP is rigorous, so the co-activity contrast *must* converge to `−∇L` as `β→0`. A failure implicates a **bug or numerics**, not the physics — fix it (do not loosen). The finding doc still records the measured alignment-vs-β curve for the record.
 
-- [ ] **Step 1: Write the measurement test (append to `tests/test_coupled_learning.py`)**
+- [ ] **Step 1: Write the failing test (append to `tests/test_coupled_learning.py`)**
 
 ```python
-def test_keystone_alignment_vs_beta_smooth_task():
+def test_keystone_ep_equals_true_gradient_as_beta_shrinks():
     import numpy as np
-    from crn import chemical_mlp
+    from energy import hopfield_net
     from tasks import regression_data
     from coupled_learning import local_update
-    from baselines import adjoint_gradient, gradient_alignment
+    from baselines import fd_gradient, gradient_alignment
 
-    crn, lay, k0 = chemical_mlp(n_in=2, n_hidden=4, seed=0)
-    k = k0.copy()
-    rng = np.random.default_rng(3)
-    k[lay.trainable] = rng.uniform(0.3, 1.5, size=len(lay.trainable))
-    X, y = regression_data(n_samples=4, seed=0)
-    neg_grad = -adjoint_gradient(crn, k, lay, X, y)
+    net, lay, w0 = hopfield_net(2, 4, seed=0)
+    w = w0 + 0.2
+    X, y = regression_data(4, seed=0)
+    neg_grad = -fd_gradient(net, w, lay, X, y)
 
     rhos = []
-    for beta in (0.2, 0.05, 0.01):
-        dtheta = local_update(crn, k, lay, X, y, beta=beta, eta=1.0)
-        rhos.append(gradient_alignment(dtheta, neg_grad)["rho"])
-
-    # MACHINERY assertion (must hold): alignment is finite and computed at every beta.
+    for beta in (0.3, 0.1, 0.03):
+        dw = local_update(net, w, lay, X, y, beta=beta, eta=1.0)
+        rhos.append(gradient_alignment(dw, neg_grad)["rho"])
     assert all(np.isfinite(r) for r in rhos)
-    # MEASUREMENT assertion (records the central bet): smaller beta should not be worse.
-    # If this fails, you have hit spec risk 11.1 -- record it, run the drive-sweep and
-    # reversibility probes, downgrade to AMBIGUOUS. Do NOT change the rule to force it.
-    assert rhos[-1] >= rhos[0] - 0.1
+    assert rhos[-1] >= rhos[0] - 0.05            # alignment improves toward small beta
+
+    dw = local_update(net, w, lay, X, y, beta=0.02, eta=1.0)
+    align = gradient_alignment(dw, neg_grad)
+    # HARD: on a gradient flow EP must track the gradient. Failure => bug/numerics, not physics.
+    assert align["sign_match"] >= 0.9
+    assert align["rho"] >= 0.85
 ```
 
-- [ ] **Step 2: Run the measurement**
+- [ ] **Step 2: Run test to verify it fails**
 
-Run: `python -m pytest tests/test_coupled_learning.py::test_keystone_alignment_vs_beta_smooth_task -q`
-Expected: PASS if the contrast tracks the gradient on the near-equilibrium smooth task. If the *measurement* assertion fails, this is a finding, not a bug — proceed to Step 3 and record it; then apply the §11.1 probes (detailed-balance check, drive sweep, reversibility ablation) before deciding the verdict.
+Run: `python -m pytest tests/test_coupled_learning.py::test_keystone_ep_equals_true_gradient_as_beta_shrinks -q`
+Expected: FAIL until the EP rule and `fd_gradient` agree. If sign-match ≈ 0, flip the contrast sign in `local_update` (Task 8). If `rho` is moderate but below threshold, shrink the smallest β and tighten the solver tolerances (EP is exact only as `β→0`).
 
-- [ ] **Step 3: Record the measurement**
+- [ ] **Step 3: No new implementation if the test passes**
 
-Write `docs/superpowers/findings/2026-06-18-keystone-alignment.md` with an **Observed** section (the `rho` at each β, on the smooth task and on parity-3; sign-match; whether alignment improves as β→0) and a separate **Interpretation** section (does the chemical contrast track the gradient? if it degrades with drive, cite the §11.1 drive-sweep as the cause). Keep observation and interpretation apart (portfolio convention).
+The behavior is produced by `local_update` (Task 8) on the gradient-flow substrate (Task 3). A persistent failure is a bug in the contrast sign, the nudge force, or the relaxation tolerance — **not** an acceptable scientific outcome on this substrate (that distinguishes the energy-based primary from the driven comparison, Task 12).
 
-- [ ] **Step 4: Commit**
+- [ ] **Step 4: Run test, then record the measurement**
+
+Run: `python -m pytest tests/test_coupled_learning.py -q`
+Expected: PASS (3 passed). Write `docs/superpowers/findings/2026-06-18-keystone-alignment.md` with an **Observed** section (rho/sign-match at each β, on regression and parity-3) and an **Interpretation** section (EP rigor confirmed on the gradient-flow substrate; note any residual β-dependence). Keep the two sections apart.
+
+- [ ] **Step 5: Commit**
 
 ```bash
 git add tests/test_coupled_learning.py docs/superpowers/findings/2026-06-18-keystone-alignment.md
 git commit -m "$(cat <<'EOF'
-test+findings: keystone alignment measurement (local rule vs true gradient)
+test+findings: keystone - EP update equals true gradient (energy substrate)
 
 Co-Authored-By: Claude Opus 4.8 (1M context) <noreply@anthropic.com>
 EOF
@@ -1278,12 +1213,12 @@ EOF
 - Test: `tests/test_autocatalysis.py`
 
 **Interfaces:**
-- Consumes: `relax`, `reaction_fluxes` (solver); `input_clamp`, `base_state`, `decode_rail`, `encode_value` (crn); `CO_LOCATED`/`HALF_CO_LOCATED`/`AuditLog` (audit); `forward_outputs` (baselines); `task_error` (tasks).
+- Consumes: `relax_ode` (solver); `Reaction`/`CRN`/`encode_value` (crn); `relax_energy`/`init_state`/`input_clamp` (energy); `CO_LOCATED`/`HALF_CO_LOCATED`/`AuditLog`; `forward_outputs` (baselines); `task_error` (tasks).
 - Produces:
-  - `chemical_error(out, target, k_ann=50.0, t=50.0) -> float` — the **chemical comparator**: pool `P = out⁺+target⁻`, `M = out⁻+target⁺`, relax the annihilation `P + M -> 0`, and return the signed residual `P − M == out − target` as computed by the chemistry.
-  - `cpu_error(out, target) -> float` — the off-chemistry error (CPU subtraction).
-  - `hebbian_update(crn, k, lay, X, y, eta, scale=1.0, comparator=True, audit=None) -> dtheta` — three-factor rule `Δθ_r ∝ eta * mean_p [ reactant_r * product_r * reward_p ]` over trainable reactions, with `reward_p` from the chemical comparator (`comparator=True`, tagged `CO_LOCATED`) or CPU (`comparator=False`, tagged `HALF_CO_LOCATED`).
-  - `train(crn, k0, lay, X, y, *, eta, epochs, comparator=True, w_min=1e-4, w_max=50.0, scale=1.0, audit=None) -> {k, history, outputs}`.
+  - `chemical_error(out, target, k_ann=50.0, t=50.0) -> float` — pool `P=out⁺+target⁻`, `M=out⁻+target⁺`, run `P+M→∅`; residual `P−M == out−target`.
+  - `cpu_error(out, target) -> float`.
+  - `hebbian_update(net, w, lay, X, y, eta, comparator=True, audit=None) -> dw` — `eta·mean_p[reward_p · ⟨value_i·value_j⟩_p]` per interaction (reward from the chemical comparator or CPU).
+  - `train(net, w0, lay, X, y, *, eta, epochs, comparator=True, w_max=8.0, audit=None) -> {w, history, outputs}`.
 
 - [ ] **Step 1: Write the failing test**
 
@@ -1291,32 +1226,31 @@ EOF
 # tests/test_autocatalysis.py
 import numpy as np
 import pytest
-from crn import chemical_mlp
+from energy import hopfield_net
 from tasks import xor_data
-from autocatalysis import chemical_error, cpu_error, train
+from autocatalysis import chemical_error, train
 from audit import AuditLog, CO_LOCATED, HALF_CO_LOCATED
 
 
-def test_chemical_comparator_matches_cpu_error():
-    # the chemical annihilation residual must equal out - target
-    for out, tgt in [(0.8, 0.3), (-0.5, 0.4), (0.2, 0.2)]:
+def test_chemical_comparator_matches_subtraction():
+    for out, tgt in [(0.8, 0.3), (-0.5, 0.4), (0.2, 0.2), (0.8, -0.3)]:
         assert chemical_error(out, tgt) == pytest.approx(out - tgt, abs=1e-3)
 
 
 def test_train_comparator_is_co_located():
-    crn, lay, k0 = chemical_mlp(n_in=2, n_hidden=4, seed=0)
+    net, lay, w0 = hopfield_net(2, 4, seed=0)
     X, y = xor_data()
     audit = AuditLog()
-    res = train(crn, k0, lay, X, y, eta=0.05, epochs=20, comparator=True, audit=audit)
-    assert len(res["history"]) == 20
+    res = train(net, w0, lay, X, y, eta=0.1, epochs=15, comparator=True, audit=audit)
+    assert len(res["history"]) == 15
     assert audit.assert_pure(CO_LOCATED) is True
 
 
 def test_train_cpu_reward_is_half_co_located():
-    crn, lay, k0 = chemical_mlp(n_in=2, n_hidden=4, seed=0)
+    net, lay, w0 = hopfield_net(2, 4, seed=0)
     X, y = xor_data()
     audit = AuditLog()
-    train(crn, k0, lay, X, y, eta=0.05, epochs=5, comparator=False, audit=audit)
+    train(net, w0, lay, X, y, eta=0.1, epochs=5, comparator=False, audit=audit)
     assert audit.assert_pure(HALF_CO_LOCATED) is True
 ```
 
@@ -1329,32 +1263,29 @@ Expected: FAIL with `ModuleNotFoundError: No module named 'autocatalysis'`.
 
 ```python
 # autocatalysis.py
-"""The dual-role bracket: reward-modulated autocatalysis -- the product reshapes the
-reaction. A three-factor Hebbian update grows each trainable reaction's effective rate from
-the co-activity of its reactant x product x a reward signal. The reward is computed either
-by a CHEMICAL COMPARATOR (annihilate the output rail against the target rail; the residual
-is the error -- fully co-located, nothing external) or on the CPU (half co-located). The
-audit distinguishes the two points on the 'who computes the update?' spectrum (spec sec 3.2)."""
+"""The dual-role bracket: reward-modulated autocatalysis -- the product reshapes the reaction.
+A three-factor Hebbian update grows each interaction weight from the co-activity of the two
+coupled unit values times a reward. The reward is computed either by a CHEMICAL COMPARATOR
+(annihilate the output against the target; the residual is the error -- fully co-located,
+nothing external) or on the CPU (half co-located). The audit distinguishes the two points on
+the 'who computes the update?' spectrum (spec sec 3.2)."""
 import numpy as np
-from solver import relax, reaction_fluxes
-from crn import (Reaction, CRN, input_clamp, base_state, decode_rail, encode_value)
+from crn import Reaction, CRN, encode_value
+from solver import relax_ode
+from energy import relax_energy, init_state, input_clamp, coactivity
 from audit import CO_LOCATED, HALF_CO_LOCATED
 from baselines import forward_outputs
 
 
 def chemical_error(out, target, k_ann=50.0, t=50.0):
-    """Chemical comparator for out - target, computed by annihilation (not CPU subtraction).
-    out - target = (out+ - out-) - (tgt+ - tgt-) = (out+ + tgt-) - (out- + tgt+). So pool
-    P = out+ + tgt- (the 'plus' pool) and M = out- + tgt+ (the 'minus' pool), then let
-    P + M -> 0 annihilate to completion; the surviving residual P - M == out - target."""
-    # species: 0 = P (plus pool), 1 = M (minus pool)
+    """out - target via annihilation: out - target = (out+ + tgt-) - (out- + tgt+). Pool
+    P = out+ + tgt-, M = out- + tgt+, run P + M -> 0; residual P - M == out - target."""
     op, om = encode_value(out)
     tp, tm = encode_value(target)
-    P0 = op + tm        # out's plus rail + target's minus rail
-    M0 = om + tp        # out's minus rail + target's plus rail
-    rxns = [Reaction(((0, 1), (1, 1)), (), 0)]      # P + M -> 0
-    crn = CRN(2, rxns, 1)
-    x = relax(crn, np.array([k_ann]), np.array([P0, M0]), clamp={}, t_max=t)
+    P0, M0 = op + tm, om + tp
+    crn = CRN(2, [Reaction(((0, 1), (1, 1)), (), 0)], 1)
+    from crn import mass_action_rhs
+    x = relax_ode(mass_action_rhs(crn, np.array([k_ann])), np.array([P0, M0]), clamp={}, t_max=t)
     return float(x[0] - x[1])
 
 
@@ -1362,53 +1293,41 @@ def cpu_error(out, target):
     return float(out - target)
 
 
-def hebbian_update(crn, k, lay, X, y, eta, scale=1.0, comparator=True, audit=None):
-    tr = lay.trainable
-    upd = np.zeros(len(tr))
+def hebbian_update(net, w, lay, X, y, eta, comparator=True, audit=None):
+    upd = np.zeros(net.n_weights)
     P = len(X)
     for p, xin in enumerate(X):
-        x = relax(crn, k, base_state(crn), input_clamp(lay, xin, scale))
-        out = decode_rail(x, lay.out_plus, lay.out_minus)
+        x = relax_energy(net, w, init_state(net, lay), input_clamp(lay, np.asarray(xin, float)))
+        out = lay.value_of(x, lay.out_unit)
         reward = -(chemical_error(out, y[p]) if comparator else cpu_error(out, y[p]))
-        for gi, r in enumerate(tr):
-            rx = crn.reactions[r]
-            pre = np.prod([x[i] ** c for (i, c) in rx.reactants]) if rx.reactants else 0.0
-            post = np.prod([x[i] ** c for (i, c) in rx.products]) if rx.products else 0.0
-            upd[gi] += pre * post * reward
+        upd += reward * coactivity(net, x)
     upd /= P
     if audit is not None:
-        audit.record(CO_LOCATED if comparator else HALF_CO_LOCATED, len(tr))
+        audit.record(CO_LOCATED if comparator else HALF_CO_LOCATED, net.n_weights)
     return eta * upd
 
 
-def train(crn, k0, lay, X, y, *, eta, epochs, comparator=True,
-          w_min=1e-4, w_max=50.0, scale=1.0, audit=None):
+def train(net, w0, lay, X, y, *, eta, epochs, comparator=True, w_max=8.0, audit=None):
     from tasks import task_error
-    k = np.asarray(k0, float).copy()
-    tr = lay.trainable
+    w = np.asarray(w0, float).copy()
     history = []
     for _ in range(epochs):
-        outs = forward_outputs(crn, k, lay, X, scale)
-        history.append(task_error(outs, y))
-        dtheta = hebbian_update(crn, k, lay, X, y, eta, scale, comparator, audit=audit)
-        k[tr] = np.clip(k[tr] + dtheta, w_min, w_max)
-    outs = forward_outputs(crn, k, lay, X, scale)
-    return {"k": k, "history": history, "outputs": outs}
+        history.append(task_error(forward_outputs(net, w, lay, X), y))
+        w = np.clip(w + hebbian_update(net, w, lay, X, y, eta, comparator, audit=audit), -w_max, w_max)
+    return {"w": w, "history": history, "outputs": forward_outputs(net, w, lay, X)}
 ```
-
-Note: the three-factor `pre * post * reward` is the discrete-epoch image of the autocatalytic meta-reaction `d[C_r]/dt ∝ [reactant]·[product]·[reward]`; the catalyst-concentration weight is realized as the connection's effective rate (spec §3.2). Reward is `−error` so the update climbs toward the target.
 
 - [ ] **Step 4: Run test to verify it passes**
 
 Run: `python -m pytest tests/test_autocatalysis.py -q`
-Expected: PASS (3 passed). Whether autocatalysis *learns parity-3* is the Task 11 measurement — **expected to be the weakest spectrum point** (no hidden-layer credit assignment; spec §11.2).
+Expected: PASS (3 passed). Whether autocatalysis *learns parity-3* is the Task 11 measurement — expected weakest (no hidden-layer credit assignment; spec §11.2).
 
 - [ ] **Step 5: Commit**
 
 ```bash
 git add autocatalysis.py tests/test_autocatalysis.py
 git commit -m "$(cat <<'EOF'
-feat: reward-modulated autocatalysis (dual-role bracket; chemical comparator)
+feat: reward-modulated autocatalysis (chemical comparator; dual-role bracket)
 
 Co-Authored-By: Claude Opus 4.8 (1M context) <noreply@anthropic.com>
 EOF
@@ -1428,8 +1347,7 @@ EOF
 - Test: `tests/test_experiment.py`
 
 **Interfaces:**
-- Consumes: everything above.
-- Produces: `run(config=None) -> dict` mapping `"<task>/<rule>" -> {rule_score, ceiling_score, sign_match, rho, verdict, audit_fraction}`, plus a top-level `audit` summary; `main()` prints a table and writes `experiment_results.json`.
+- Produces: `run(config=None) -> dict` mapping `"<task>/<rule>" -> {rule_score, ceiling_score, sign_match, rho, verdict, audit_fraction}` + a top-level `audit`; `main()` prints a table and writes `experiment_results.json`.
 
 - [ ] **Step 1: Write the failing test**
 
@@ -1439,16 +1357,14 @@ from experiment import run
 
 
 def test_run_smoke_emits_verdicts_and_is_honest():
-    res = run({"epochs": 12, "offline_maxiter": 60, "beta": 0.05, "eta": 0.15,
-               "auto_eta": 0.05, "n_hidden": 4})
-    # at least the XOR cells exist for both chemical rules + offline
+    res = run({"epochs": 10, "offline_maxiter": 50, "beta": 0.1, "eta": 0.3,
+               "auto_eta": 0.1, "n_hidden": 4})
     assert "xor/coupled" in res and "xor/autocatalysis_chem" in res
     for key, cell in res.items():
         if key == "audit":
             continue
-        assert cell["verdict"]["status"] in ("PASS", "AMBIGUOUS", "BOUNDARY", "FORECLOSE")
-    # headline coupled-learning run is 100% physics-local (honest audit)
-    assert res["xor/coupled"]["audit_fraction"] == 1.0
+        assert cell["verdict"]["status"] in ("PASS", "AMBIGUOUS", "BOUNDARY", "FORECLOSE", "n/a")
+    assert res["xor/coupled"]["audit_fraction"] == 1.0      # 100% physics-local
 ```
 
 - [ ] **Step 2: Run test to verify it fails**
@@ -1460,44 +1376,42 @@ Expected: FAIL with `ModuleNotFoundError: No module named 'experiment'`.
 
 ```python
 # experiment.py
-"""Driver: run each learning rule on each task, compare to the offline ceiling, measure
-gradient alignment (coupled-learning), and emit the per-(task, rule) verdict table + JSON.
-Answers 'who computes the update?' with a logged, asserted audit trail (spec sec 5, 6)."""
+"""Driver: run each rule on each task (on the energy-based substrate), compare to the offline
+ceiling, measure gradient alignment (coupled-learning), and emit the per-(task, rule) verdict
+table + JSON. Answers 'who computes the update?' with a logged, asserted audit trail."""
 import json
 import numpy as np
-from crn import chemical_mlp
+from energy import hopfield_net
 from tasks import xor_data, parity_data, separation, verdict
 from audit import AuditLog, PHYSICS_LOCAL, CO_LOCATED, HALF_CO_LOCATED
-from baselines import offline_fit, adjoint_gradient, gradient_alignment
+from baselines import offline_fit, fd_gradient, gradient_alignment
 import coupled_learning
 import autocatalysis
 
-DEFAULT = {"epochs": 60, "offline_maxiter": 200, "beta": 0.02, "eta": 0.15,
-           "auto_eta": 0.05, "n_hidden": 4, "noise_floor": 0.05, "scale": 1.0}
+DEFAULT = {"epochs": 60, "offline_maxiter": 250, "beta": 0.05, "eta": 0.3,
+           "auto_eta": 0.1, "n_hidden": 4, "noise_floor": 0.05}
 TASKS = {"xor": xor_data, "parity3": lambda: parity_data(3)}
 
 
-def _coupled_cell(crn, lay, k0, X, y, cfg, ceiling_sep):
+def _coupled_cell(net, lay, w0, X, y, cfg, ceiling_sep):
     audit = AuditLog()
-    res = coupled_learning.train(crn, k0, lay, X, y, beta=cfg["beta"], eta=cfg["eta"],
-                                 epochs=cfg["epochs"], scale=cfg["scale"], audit=audit)
-    neg_grad = -adjoint_gradient(crn, res["k"], lay, X, y, cfg["scale"])
-    dtheta = coupled_learning.local_update(crn, res["k"], lay, X, y, cfg["beta"], 1.0, cfg["scale"])
-    align = gradient_alignment(dtheta, neg_grad)
+    res = coupled_learning.train(net, w0, lay, X, y, beta=cfg["beta"], eta=cfg["eta"],
+                                 epochs=cfg["epochs"], audit=audit)
+    dw = coupled_learning.local_update(net, res["w"], lay, X, y, cfg["beta"], 1.0)
+    align = gradient_alignment(dw, -fd_gradient(net, res["w"], lay, X, y))
     sep = separation(res["outputs"], y)
-    v = verdict(sep, ceiling_sep, align["sign_match"], align["rho"],
-                cfg["noise_floor"], is_classification=True)
+    v = verdict(sep, ceiling_sep, align["sign_match"], align["rho"], cfg["noise_floor"],
+                is_classification=True)
     return {"rule_score": sep, "ceiling_score": ceiling_sep, "sign_match": align["sign_match"],
             "rho": align["rho"], "verdict": v,
             "audit_fraction": audit.summary()["fraction"].get(PHYSICS_LOCAL, 0.0)}
 
 
-def _auto_cell(crn, lay, k0, X, y, cfg, ceiling_sep, comparator):
+def _auto_cell(net, lay, w0, X, y, cfg, ceiling_sep, comparator):
     audit = AuditLog()
-    res = autocatalysis.train(crn, k0, lay, X, y, eta=cfg["auto_eta"], epochs=cfg["epochs"],
-                              comparator=comparator, scale=cfg["scale"], audit=audit)
+    res = autocatalysis.train(net, w0, lay, X, y, eta=cfg["auto_eta"], epochs=cfg["epochs"],
+                              comparator=comparator, audit=audit)
     sep = separation(res["outputs"], y)
-    # autocatalysis is not a gradient rule: report alignment as n/a (1.0 sign placeholder off)
     v = verdict(sep, ceiling_sep, 1.0, 1.0, cfg["noise_floor"], is_classification=True)
     prov = CO_LOCATED if comparator else HALF_CO_LOCATED
     return {"rule_score": sep, "ceiling_score": ceiling_sep, "sign_match": float("nan"),
@@ -1509,32 +1423,28 @@ def run(config=None):
     cfg = dict(DEFAULT)
     if config:
         cfg.update(config)
-    out, master = {}, AuditLog()
+    out = {}
     for tname, tfn in TASKS.items():
         X, y = tfn()
-        n_in = X.shape[1]
-        crn, lay, k0 = chemical_mlp(n_in=n_in, n_hidden=cfg["n_hidden"], seed=0)
-        # offline ceiling (representability gate)
+        net, lay, w0 = hopfield_net(X.shape[1], cfg["n_hidden"], seed=0)
         offa = AuditLog()
-        ceiling = offline_fit(crn, k0, lay, X, y, maxiter=cfg["offline_maxiter"],
-                              scale=cfg["scale"], audit=offa)
+        ceiling = offline_fit(net, w0, lay, X, y, maxiter=cfg["offline_maxiter"], audit=offa)
         ceiling_sep = separation(ceiling["outputs"], y)
         out[f"{tname}/offline_ceiling"] = {
             "rule_score": ceiling_sep, "ceiling_score": ceiling_sep, "sign_match": float("nan"),
             "rho": float("nan"),
             "verdict": {"status": "FORECLOSE" if ceiling_sep < cfg["noise_floor"] * 3 else "n/a"},
             "audit_fraction": offa.summary()["fraction"].get("offline", 0.0)}
-        out[f"{tname}/coupled"] = _coupled_cell(crn, lay, k0, X, y, cfg, ceiling_sep)
-        out[f"{tname}/autocatalysis_chem"] = _auto_cell(crn, lay, k0, X, y, cfg, ceiling_sep, True)
-        out[f"{tname}/autocatalysis_cpu"] = _auto_cell(crn, lay, k0, X, y, cfg, ceiling_sep, False)
-    out["audit"] = master.summary()
+        out[f"{tname}/coupled"] = _coupled_cell(net, lay, w0, X, y, cfg, ceiling_sep)
+        out[f"{tname}/autocatalysis_chem"] = _auto_cell(net, lay, w0, X, y, cfg, ceiling_sep, True)
+        out[f"{tname}/autocatalysis_cpu"] = _auto_cell(net, lay, w0, X, y, cfg, ceiling_sep, False)
+    out["audit"] = "see per-cell audit_fraction"
     return out
 
 
 def main():
     res = run()
-    hdr = f"{'task/rule':<28}{'rule':>9}{'ceiling':>9}{'sign':>7}{'rho':>7}{'verdict':>11}"
-    print(hdr)
+    print(f"{'task/rule':<28}{'rule':>9}{'ceiling':>9}{'sign':>7}{'rho':>7}{'verdict':>11}")
     for key, c in res.items():
         if key == "audit":
             continue
@@ -1556,7 +1466,7 @@ if __name__ == "__main__":
 Run: `python -m pytest tests/test_experiment.py -q`
 Expected: PASS (1 passed).
 Run: `python experiment.py`
-Expected: a printed per-(task, rule) verdict table and `experiment_results.json`. **The verdicts are the result** — record them; do not retune to force a particular outcome.
+Expected: a per-(task, rule) verdict table + `experiment_results.json`. **The verdicts are the result** — record them; do not retune to force an outcome.
 
 - [ ] **Step 5: Commit**
 
@@ -1572,35 +1482,263 @@ EOF
 
 ---
 
+## Milestone 4 — the driven mass-action comparison (Task 12, spec §11.1 Rung 1)
+
+*Build the original driven dual-rail net as the comparison. EP is a heuristic here (driven ⇒ not a gradient flow), so its keystone is a **measurement** (alignment-vs-drive curve), not a hard test. Build this if the energy-based net under-delivers on representability, or to report the energy-vs-driven contrast.*
+
+---
+
+### Task 12: Driven net + flux-contrast comparison (`driven.py`)
+
+**Files:**
+- Create: `driven.py`
+- Test: `tests/test_driven.py`
+
+**Interfaces:**
+- Consumes: `Reaction`/`CRN`/`mass_action_rhs`/`mass_action_jac`/`reaction_fluxes` (crn); `relax_ode` (solver); `gradient_alignment` (baselines); `task_error`/`separation` (tasks); `PHYSICS_LOCAL`/`AuditLog`.
+- Produces:
+  - `chemical_mlp(n_in, n_hidden, gamma=1.0, k_ann=50.0, w_init=1.0) -> (crn, dlay, k0)` — dual-rail driven net: clamped inputs (chemostat), differential catalytic productions input→hidden→output, hidden/output degradation + annihilation (the nonlinearity); trainable = connection rates. `dlay` holds `out_plus/out_minus`, `trainable`, `input_clamp`.
+  - `mass_relax(crn, k, clamp) -> x_ss` (wraps `relax_ode` with mass-action rhs/jac).
+  - `forward_driven(crn, k, dlay, X) -> (P,)`.
+  - `flux_local_update(crn, k, dlay, X, y, beta, eta, audit=None) -> dk` — the reaction-flux contrast `(η/β)·mean_p[s_r(nudged) − s_r(free)]`.
+  - `train_driven(crn, k0, dlay, X, y, *, beta, eta, epochs, p_min=1e-4, p_max=50.0, audit=None) -> {k, history, outputs}`.
+  - `fd_gradient_driven(crn, k, dlay, X, y, eps=1e-6) -> (n_trainable,)`.
+
+- [ ] **Step 1: Write the failing test**
+
+```python
+# tests/test_driven.py
+import numpy as np
+import pytest
+from driven import chemical_mlp, forward_driven, flux_local_update, fd_gradient_driven, train_driven
+from baselines import gradient_alignment
+from tasks import xor_data
+from audit import AuditLog, PHYSICS_LOCAL
+
+
+def test_driven_forward_and_null_anchor():
+    crn, dlay, k0 = chemical_mlp(2, 3, w_init=1.0)
+    outs = forward_driven(crn, k0, dlay, np.array([[1.0, 1.0], [1.0, -1.0]]))
+    # symmetric init -> ~0 output (weights, not topology, separate)
+    assert np.allclose(outs, 0.0, atol=1e-6)
+
+
+def test_driven_training_runs_physics_local():
+    crn, dlay, k0 = chemical_mlp(2, 4, w_init=1.0)
+    X, y = xor_data()
+    audit = AuditLog()
+    res = train_driven(crn, k0, dlay, X, y, beta=0.05, eta=0.2, epochs=20, audit=audit)
+    assert len(res["history"]) == 20
+    assert audit.assert_pure(PHYSICS_LOCAL) is True
+
+
+def test_driven_alignment_is_measurable():
+    # MEASUREMENT (not hard): EP is a heuristic on the driven net; just confirm it is finite.
+    crn, dlay, k0 = chemical_mlp(2, 4, w_init=1.0)
+    X, y = xor_data()
+    k = k0 + 0.3
+    dk = flux_local_update(crn, k, dlay, X, y, beta=0.05, eta=1.0)
+    al = gradient_alignment(dk, -fd_gradient_driven(crn, k, dlay, X, y))
+    assert np.isfinite(al["rho"])
+```
+
+- [ ] **Step 2: Run test to verify it fails**
+
+Run: `python -m pytest tests/test_driven.py -q`
+Expected: FAIL with `ModuleNotFoundError: No module named 'driven'`.
+
+- [ ] **Step 3: Write minimal implementation**
+
+```python
+# driven.py
+"""The driven mass-action comparison net (spec sec 2.4 / 11.1 Rung 1). Clamped (chemostat)
+dual-rail inputs; differential catalytic productions (signed weights via +/- rate pairs);
+hidden/output degradation + dual-rail annihilation (the nonlinearity). Inputs clamped =
+sustained drive => NOT a gradient flow, so the flux-contrast coupled-learning rule is a
+HEURISTIC here: its alignment with the true gradient is measured across the drive sweep, not
+asserted. This is the comparison against the energy-based primary."""
+import numpy as np
+from dataclasses import dataclass
+from crn import Reaction, CRN, mass_action_rhs, mass_action_jac, reaction_fluxes
+from solver import relax_ode
+from audit import PHYSICS_LOCAL
+
+
+@dataclass
+class DLayout:
+    out_plus: int
+    out_minus: int
+    trainable: np.ndarray
+    in_plus: list
+    in_minus: list
+    bias: int
+
+
+def chemical_mlp(n_in, n_hidden, gamma=1.0, k_ann=50.0, w_init=1.0):
+    idx = 0
+    in_plus, in_minus = [], []
+    for _ in range(n_in):
+        in_plus.append(idx); in_minus.append(idx + 1); idx += 2
+    bias = idx; idx += 1
+    hid_plus, hid_minus = [], []
+    for _ in range(n_hidden):
+        hid_plus.append(idx); hid_minus.append(idx + 1); idx += 2
+    out_plus, out_minus = idx, idx + 1; idx += 2
+    n = idx
+    rxns, kv, trainable = [], [], []
+
+    def add(reac, prod, kval, tr):
+        ki = len(kv); kv.append(kval)
+        if tr:
+            trainable.append(ki)
+        rxns.append(Reaction(tuple(reac), tuple(prod), ki))
+
+    def connect(sp, sm, dp, dm):
+        add(((sp, 1),), ((sp, 1), (dp, 1)), w_init, True)
+        add(((sm, 1),), ((sm, 1), (dm, 1)), w_init, True)
+        add(((sp, 1),), ((sp, 1), (dm, 1)), w_init, True)
+        add(((sm, 1),), ((sm, 1), (dp, 1)), w_init, True)
+
+    for (sp, sm) in list(zip(in_plus, in_minus)) + [(bias, bias)]:
+        for q in range(n_hidden):
+            connect(sp, sm, hid_plus[q], hid_minus[q])
+    for q in range(n_hidden):
+        add(((hid_plus[q], 1),), (), gamma, False)
+        add(((hid_minus[q], 1),), (), gamma, False)
+        add(((hid_plus[q], 1), (hid_minus[q], 1)), (), k_ann, False)
+    for (sp, sm) in list(zip(hid_plus, hid_minus)) + [(bias, bias)]:
+        connect(sp, sm, out_plus, out_minus)
+    add(((out_plus, 1),), (), gamma, False)
+    add(((out_minus, 1),), (), gamma, False)
+    add(((out_plus, 1), (out_minus, 1)), (), k_ann, False)
+
+    crn = CRN(n, rxns, len(kv))
+    dlay = DLayout(out_plus, out_minus, np.array(trainable, int), in_plus, in_minus, bias)
+    return crn, dlay, np.array(kv, float)
+
+
+def _input_clamp(dlay, xin):
+    clamp = {dlay.bias: 1.0}
+    for i, v in enumerate(xin):
+        clamp[dlay.in_plus[i]] = 1.0 if v >= 0 else 0.0
+        clamp[dlay.in_minus[i]] = 0.0 if v >= 0 else 1.0
+    return clamp
+
+
+def mass_relax(crn, k, clamp):
+    return relax_ode(mass_action_rhs(crn, k), np.zeros(crn.n_species), clamp,
+                     jac=mass_action_jac(crn, k))
+
+
+def forward_driven(crn, k, dlay, X):
+    outs = np.empty(len(X))
+    for p, xin in enumerate(X):
+        x = mass_relax(crn, k, _input_clamp(dlay, xin))
+        outs[p] = x[dlay.out_plus] - x[dlay.out_minus]
+    return outs
+
+
+def _nudge_clamp(dlay, xin, nud):
+    clamp = _input_clamp(dlay, xin)
+    if nud >= 0:
+        clamp[dlay.out_plus] = nud; clamp[dlay.out_minus] = 0.0
+    else:
+        clamp[dlay.out_plus] = 0.0; clamp[dlay.out_minus] = -nud
+    return clamp
+
+
+def flux_local_update(crn, k, dlay, X, y, beta, eta, audit=None):
+    tr = dlay.trainable
+    contrast = np.zeros(len(tr)); P = len(X)
+    for p, xin in enumerate(X):
+        xf = mass_relax(crn, k, _input_clamp(dlay, xin))
+        sf = reaction_fluxes(crn, xf, k)
+        free_out = xf[dlay.out_plus] - xf[dlay.out_minus]
+        nud = free_out + beta * (y[p] - free_out)
+        xn = mass_relax(crn, k, _nudge_clamp(dlay, xin, nud))
+        sn = reaction_fluxes(crn, xn, k)
+        contrast += (sn[tr] - sf[tr])
+    contrast /= P
+    if audit is not None:
+        audit.record(PHYSICS_LOCAL, len(tr))
+    return (eta / beta) * contrast
+
+
+def fd_gradient_driven(crn, k, dlay, X, y, eps=1e-6):
+    from tasks import task_error
+    tr = dlay.trainable
+    g = np.zeros(len(tr))
+    for gi, r in enumerate(tr):
+        kp = k.copy(); kp[r] += eps; km = k.copy(); km[r] -= eps
+        lp = 0.5 * np.mean((forward_driven(crn, kp, dlay, X) - y) ** 2)
+        lm = 0.5 * np.mean((forward_driven(crn, km, dlay, X) - y) ** 2)
+        g[gi] = (lp - lm) / (2 * eps)
+    return g
+
+
+def train_driven(crn, k0, dlay, X, y, *, beta, eta, epochs, p_min=1e-4, p_max=50.0, audit=None):
+    from tasks import task_error
+    k = np.asarray(k0, float).copy(); tr = dlay.trainable
+    history = []
+    for _ in range(epochs):
+        history.append(task_error(forward_driven(crn, k, dlay, X), y))
+        dk = flux_local_update(crn, k, dlay, X, y, beta, eta, audit=audit)
+        k[tr] = np.clip(k[tr] + dk, p_min, p_max)
+    return {"k": k, "history": history, "outputs": forward_driven(crn, k, dlay, X)}
+```
+
+- [ ] **Step 4: Run test to verify it passes**
+
+Run: `python -m pytest tests/test_driven.py -q`
+Expected: PASS (3 passed). Note: `test_driven_alignment_is_measurable` only checks the alignment is *finite* — the actual alignment-vs-drive curve is the §11.1 Rung-1 finding (vary input amplitude and β), recorded in the findings doc, **not** asserted.
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add driven.py tests/test_driven.py
+git commit -m "$(cat <<'EOF'
+feat: driven mass-action comparison net (flux-contrast; spec 11.1 Rung 1)
+
+Co-Authored-By: Claude Opus 4.8 (1M context) <noreply@anthropic.com>
+EOF
+)"
+```
+
+---
+
 ## Final verification
 
 - [ ] **Run the full suite**
 
 Run: `python -m pytest -q`
-Expected: all machinery tests pass (`test_crn`, `test_solver`, `test_tasks`, `test_audit`, `test_baselines`, `test_coupled_learning` machinery, `test_autocatalysis`, `test_experiment`). The keystone measurement assertion records the central bet.
+Expected: all machinery tests pass (`test_solver`, `test_crn`, `test_energy` ×4, `test_tasks`, `test_audit`, `test_baselines`, `test_coupled_learning` incl. the hard keystone, `test_autocatalysis`, `test_experiment`, `test_driven`).
 
 - [ ] **Reproduce the headline result**
 
 Run: `python experiment.py`
-Expected: the verdict table + `experiment_results.json`. Confirm `audit_fraction == 1.0` for `*/coupled` (physics-local) and for `*/autocatalysis_chem` (co-located).
+Expected: the verdict table + `experiment_results.json`. Confirm `audit_fraction == 1.0` for `*/coupled` (physics-local) and `*/autocatalysis_chem` (co-located).
+
+- [ ] **Run the representability gate explicitly (spec §11.1 Rung 0)**
+
+In a scratch session: `offline_fit(*hopfield_net(3, H), *parity_data(3))` for `H ∈ {4,6,8}`. If parity-3 separates for some `H`, the energy-based net is representable → learning verdicts are meaningful. If not for any `H`, escape to M4 (driven net) or record a representational FORECLOSE with the binding constraint.
 
 - [ ] **Record findings**
 
-Write `docs/superpowers/findings/2026-06-18-crn-findings.md` with an **Observed** section (the full verdict table; the keystone alignment-vs-β numbers; the offline ceiling separations for XOR and parity-3; the audit fractions) and a separate **Interpretation** section (which rule learned which task; where on the audit spectrum learning survived; whether the §11.1 non-equilibrium degradation appeared; whether parity-3 is representable but not locally learnable — the representability-vs-learnability verdict). Keep observation and interpretation apart. Commit it.
+Write `docs/superpowers/findings/2026-06-18-crn-findings.md` with an **Observed** section (full verdict table; keystone alignment-vs-β on the energy substrate; offline ceiling separations for XOR and parity-3; audit fractions; and — if M4 was built — the driven net's alignment-vs-drive curve) and a separate **Interpretation** section (which rule learned which task; the energy-vs-driven contrast; where on the audit spectrum learning survived; the representability-vs-learnability verdict). Keep observation and interpretation apart. Commit it.
 
 ---
 
 ## Self-review notes (author check against the spec)
 
-- **Spec §2 architecture (dual-rail chemical MLP, `relax` seam):** Tasks 1–3. ✓
-- **Spec §2.5 numerics (BDF, conservation, residual gate, Jacobian shared):** Tasks 1, 2. ✓
-- **Spec §3.0 offline ceiling + §11.3 representability gate:** Task 7. ✓
-- **Spec §3.1 coupled-learning + §5.2 keystone + sign-via-test + §3.1 contingency:** Tasks 8, 9. ✓
-- **Spec §3.2 autocatalysis (chemical comparator + CPU reward, both audit variants):** Task 10. ✓
-- **Spec §3.3 four-point audit spectrum + §6 audit purity assertions:** Tasks 5, 10, 11. ✓
-- **Spec §4 tasks (XOR, parity-3, smooth regression) + metrics:** Task 4. ✓
-- **Spec §5.1 adjoint built up front + FD cross-check:** Task 6. ✓
-- **Spec §5.3 verdict (PASS/AMBIGUOUS/BOUNDARY/FORECLOSE):** Task 4 + Task 11. ✓
-- **Spec §11 risk probes (drive sweep, reversibility, null-anchor, residual gate):** null-anchor Task 3; residual gate Task 2; drive-sweep/reversibility referenced in Task 9 findings. ✓ (the drive-sweep and reversibility ablation are run *if* the keystone degrades — Task 9 Step 2/3.)
-- **House pattern, port-not-import, commit trailer, machinery-vs-measurement:** Global Constraints + each task. ✓
-- **Repo setup (spec §10):** handled by the separate post-plan step, not a code task. ✓
+- **Spec §2.3 energy-based primary (gradient flow, conserved-total inputs, interaction-energy weights):** Tasks 3, 4. ✓
+- **Spec §2.6 relax seam (closed + clamped), conservation/gradient-flow Lyapunov:** Tasks 1, 3 (`test_energy` F-descent). ✓
+- **Spec §3.0 offline ceiling over interaction energies + §11.1 Rung-0 / §11.3 representability gate:** Task 7 + Final verification. ✓
+- **Spec §3.1 coupled-learning `Δw ∝ Δ⟨value·value⟩` + §5.2 keystone (hard on energy substrate) + sign-via-test:** Tasks 8, 9. ✓
+- **Spec §3.2 autocatalysis (corrected chemical comparator + CPU reward, both audit variants):** Task 10. ✓
+- **Spec §3.3 audit spectrum + §6 purity assertions:** Tasks 6, 8, 10, 11. ✓
+- **Spec §4 tasks (XOR, parity-3, smooth regression) + metrics:** Task 5. ✓
+- **Spec §5.1 true gradient:** FD is the keystone oracle on the (small) energy net; the analytic adjoint is retained for the driven net’s gradient where cost matters (Task 12 uses FD for the comparison’s alignment, which is a measurement). *Deviation from “adjoint everywhere” noted: the energy net is small enough that FD is the robust oracle, and the EP rule itself is the fast gradient.* ✓ (documented)
+- **Spec §2.4 / §11.1 Rung 1 driven comparison (heuristic EP, alignment-vs-drive measurement):** Task 12. ✓
+- **Spec §11.1 Rung 2 node perturbation:** `node_perturbation.py` built only if reached — not in this plan’s default path. ✓ (intentional)
+- **House pattern, machinery-vs-measurement, commit trailer:** Global Constraints + each task. ✓
+- **Repo setup (spec §10):** done in the separate repo step. ✓

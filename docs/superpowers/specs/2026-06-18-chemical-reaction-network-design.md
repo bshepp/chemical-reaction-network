@@ -1,7 +1,11 @@
 # Design — 05 · Chemical Reaction Network (computation & learning in concentration dynamics)
 
 **Date:** 2026-06-18
-**Status:** DESIGN (brainstormed from `SEED.md`; next step is `writing-plans`).
+**Status:** DESIGN — **revised** (energy-based construction made the milestone-0 primary; driven net demoted to
+a comparison; §11.1 turned into an ordered escape hierarchy). **NOTE:** the implementation plan
+(`../plans/2026-06-18-chemical-reaction-network.md`) was drafted against the prior driven-net design and **must
+be re-synced to this revision before execution** (milestone-0 builds the energy-based net + `energy.py`; the
+keystone runs on the gradient-flow substrate; `node_perturbation.py` is a §11.1 contingency).
 **Project role:** high-novelty bet — the most thematically resonant with the originating *self-assembly*
 repo (autocatalysis: the product reshapes the reaction).
 **Source seed:** `../../../SEED.md` (project 05). Portfolio conventions: `../../../../README.md`.
@@ -42,22 +46,48 @@ materially learns them (representable, not locally learnable). Both are valuable
 BOUNDARY here would sharpen the portfolio's central distinction between *representability* and *learnability*
 in a substrate that is nonlinear by construction.
 
+**Primary construction — a gradient flow by design (the §11.1 risk removed up front).** The deepest risk to
+the coupled-learning rule is that a CRN which *computes by being driven* (inputs as sustained chemostats) is
+**not a gradient flow**, so the equilibrium-propagation gradient guarantee — rigorous only for
+**complex/detailed-balanced** CRNs — need not hold. Rather than mitigate that after the fact, the **primary
+substrate is built to be a gradient flow by construction**: a **closed, detailed-balanced CRN** whose inputs
+are **conserved-moiety totals** (initial amounts, not sustained drive) and whose trainable weights are
+**chemical interaction energies** (a *chemical energy-based model* / Boltzmann–Hopfield network). A closed
+detailed-balanced CRN relaxes to the constrained minimum of its free energy `F` along a (Onsager/Wasserstein)
+**gradient flow** (Horn–Jackson–Feinberg; Mielke/Maas), so EP applies *rigorously* and the local update is a
+clean concentration-product contrast (§3.1). The **driven dual-rail network of the original design is retained
+as a documented comparison** (its alignment-vs-drive curve is itself a finding), not the headline.
+
+**Escape paths stay open.** The energy-based primary can itself block — its constrained-equilibrium map may
+not be expressive enough for parity-3, or its (generalized-mass-action) kinetics may be numerically fragile.
+The design therefore keeps an **explicit, ordered escape hierarchy** (§11.1): grow capacity → fall back to the
+driven net → fall back to a model-free **node-perturbation** local rule → compiled chemical gradient descent or
+a clean documented FORECLOSE. No single construction is load-bearing for the project's value.
+
 ---
 
-## 2. Architecture — structured dual-rail chemical neural network
+## 2. Architecture — chemical energy-based model (primary), driven dual-rail net (comparison)
 
 ### 2.1 The architectural fork (and why this approach)
 
-Three ways to build a CRN that computes:
+Four ways to build a CRN that computes:
 
-1. **Structured dual-rail chemical neural network** — *chosen.* A small, interpretable network of
-   chemical-neuron motifs. Tractable, parity-3-capable, gives the coupled-learning rule a clean *local*
-   seam, and the dual-rail trick is the exact chemical analog of 02's differential pair (the portfolio's
-   signed-state theme made chemical).
-2. **Unstructured reaction "soup" + trainable rate constants** — more emergent/native, but uninterpretable
-   and prone to a murky FORECLOSE; hard to attribute *why* it learned or didn't. Rejected as the primary.
-3. **Gene-regulatory / Hill-function network** — biologically resonant nonlinearity, but adds modeling
-   assumptions. Deferred to a possible later variant.
+1. **Closed detailed-balanced *chemical energy-based model*** — *chosen as primary.* Inputs are conserved
+   totals; the closed CRN relaxes along a **gradient flow** to the constrained minimum of its free energy `F`;
+   trainable weights are **chemical interaction energies**. Because it is a genuine gradient flow, the
+   coupled-learning rule is *rigorous* EP and the local update is a clean concentration-product contrast
+   (§3.1). This removes the §11.1 risk by construction. Cost: it is a *generalized*-mass-action (activity-based)
+   model, slightly beyond strict mass action, and converges toward project 03's energy-based theme (it still
+   differs in substrate — concentration dynamics, chemical locality — so it survives the portfolio's
+   decomposition rule; flag the overlap so 03/05 don't collide).
+2. **Driven dual-rail chemical neural network** — *retained as the comparison* (§2.4). Inputs clamped as
+   chemostats; catalytic weighted sums; a saturating nonlinearity. More expressive and strictly mass-action,
+   but **driven ⇒ not a gradient flow ⇒ EP is a heuristic**, so its gradient-alignment is *measured* and its
+   alignment-vs-drive curve is itself a finding.
+3. **Unstructured reaction "soup" + trainable rates** — emergent but uninterpretable, prone to a murky
+   FORECLOSE. Rejected.
+4. **Gene-regulatory / Hill-function network** — biologically resonant nonlinearity, extra modeling
+   assumptions. Deferred.
 
 ### 2.2 Concentration encoding (dual-rail)
 
@@ -65,58 +95,72 @@ Concentrations are non-negative, but computation needs signed values, so each lo
 **species pair `(v⁺, v⁻)`** with value `= [v⁺] − [v⁻]`. A fast annihilation reaction `v⁺ + v⁻ → ∅`
 (rate constant `k_ann` large) keeps each rail a clean difference. This is the canonical Soloveichik dual-rail
 representation; it is how CRNs realize subtraction and signed quantities, and it is the chemical analog of
-02's `V_out = V⁺ − V⁻`.
+02's `V_out = V⁺ − V⁻`. Both constructions below use it.
 
-### 2.3 The computation (chemical-neuron motifs)
+### 2.3 Primary — closed detailed-balanced chemical energy-based model
 
-- **Inputs** → input-species rails **clamped (held fixed via chemostat) at a fixed concentration** during
-  relaxation, so the same input is held across both coupled-learning phases. Parity-3: each `x_i ∈ {−1,+1}`
-  clamped as `[X_i⁺]=c, [X_i⁻]=0` (for `+1`) or `[X_i⁺]=0, [X_i⁻]=c` (for `−1`), with a fixed input
-  amplitude `c`. (A consumable-input variant — inputs as initial conditions that the network transforms — is
-  a possible later ablation; the clamped form is required for the two-phase contrastive rule and is the
-  primary.)
-- **Weighted sum / multiplication** → catalytic bimolecular reactions. A catalytic reaction `A + C → B + C`
-  has rate `∝ [A]·[C]`, so a **catalyst concentration `[C]` acts as a multiplicative weight** on the `A→B`
-  pathway. Signed weights are realized by routing the `+`/`−` rails through `+`/`−` catalysts.
-- **Nonlinearity** → a **saturating motif** (sequestration / Michaelis–Menten enzyme saturation). This
-  curvature is the load-bearing element that clears the parity wall — the chemical analog of 02's edge-φ /
-  periphery neuron. A purely linear (first-order) CRN is an affine map and provably cannot separate parity-3
-  on its own (same argument as 02 §3.3); the spec fixes a small hidden layer of saturating neurons and treats
-  the nonlinearity as essential, not optional.
-- **Readout** → the output reporter rail difference `[R⁺] − [R⁻]` after relaxation to steady state (or a
-  fixed time `T` long enough to reach steady state, per the `npp_cell2` `read_weight` convention).
+A **closed** CRN (no chemostats, no sustained external flux). Its dynamics conserve the moiety totals (the
+left-null-space invariants of the stoichiometry matrix) and relax to the **unique constrained equilibrium that
+minimizes the free energy** along an Onsager/Wasserstein **gradient flow** — the Horn–Jackson–Feinberg /
+Mielke–Maas result for complex-balanced CRNs. Concretely:
 
-### 2.4 Trainable "weights"
+- **Inputs as conserved totals.** Input bit `x_i` sets the **initial total** of a conserved input moiety
+  (`±1` via the dual-rail split of that total), *not* a sustained drive. The equilibrium is a function of
+  these totals → the input→output map. No drive ⇒ the system stays a gradient flow.
+- **Trainable weights = chemical interaction energies (a chemical Boltzmann/Hopfield network).** Use a
+  **non-ideal free energy** `F(x; w) = Σ_i x_i(ln(x_i/x_i*) − 1) + Σ_{i<j} w_{ij}·x_i·x_j`. The interaction
+  coefficients `w_{ij}` are the weights; they enter the chemical potentials `μ_i = ∂F/∂x_i` and hence the
+  detailed-balanced (activity-based) rates, so the CRN stays balanced w.r.t. the *modified* `F`. **Honest
+  note:** this is *generalized* mass action (rates depend on activities, not raw concentrations) — a mild,
+  standard extension; the strictly-mass-action complex-balanced variant (nonlinearity from higher-order
+  complexes, weights = balanced rate constants) is the §11.1 escape if the activity-based kinetics prove
+  fragile.
+- **Why this is the point.** `∂F/∂w_{ij} = x_i·x_j`, so the EP update is the **local concentration-product
+  contrast** `Δw_{ij} ∝ (1/β)[⟨x_i x_j⟩_nudged − ⟨x_i x_j⟩_free]` — maximally local (only the two interacting
+  species' concentrations) and *provably the gradient* as β→0. This is the chemically-embodied
+  contrastive-Hebbian / Boltzmann-machine rule.
+- **Readout & nudge.** Output read as the output-species dual-rail difference at equilibrium. The nudged phase
+  adds a **weak conjugate force** (a small bias `β·(target − output)` to the output species' chemical
+  potential), which keeps the relaxation a gradient flow on `F + nudge` so EP holds.
 
-Two flavours, matching the learning-rule bracket (§3):
+### 2.4 Comparison — driven dual-rail chemical neural network (the original construction)
 
-- **Rate constants `k_r`** of designated reactions (the "synaptic weights") — the natural target for
-  coupled-learning.
-- **Catalyst concentrations `[C_j]`** — a catalyst is itself a chemical species the network can *produce*,
-  so adapting `[C_j]` in place is the dual-role hook autocatalysis uses.
+Retained as the comparison against the primary. Inputs are **clamped (chemostat) rails** `x_i ∈ {−1,+1}`;
+**catalytic bimolecular reactions** (`A + C → B + C`, rate `∝ [A][C]`, catalyst conc = multiplicative weight,
+signs via `+`/`−` rails) compute weighted sums; a **saturating motif** (sequestration / Michaelis–Menten)
+supplies the curvature that clears the parity wall (the chemical analog of 02's edge-φ; a first-order net is
+affine and cannot separate parity-3, same argument as 02 §3.3). Because it is *driven*, EP is a heuristic
+here — its alignment with the true gradient is **measured across a drive sweep** (§11.1), and that curve is a
+reportable finding rather than an assumed PASS.
 
-All trainable parameters are **non-negative** (mass-action positivity), clipped to `[w_min>0, w_max]` every
-step — the chemical counterpart of 01's `g_min>0` passivity clip, and a deliberate physical constraint.
+### 2.5 Trainable "weights"
 
-### 2.5 Numerics — the `npp_cell2.py` reuse, behind one `relax` seam
+- **Primary (energy-based):** the **interaction energies `w_{ij}`** — real-valued (signed interactions are
+  physical), bounded to `[−w_max, +w_max]` for stability.
+- **Comparison (driven) & autocatalysis:** **rate constants `k_r`** and/or **catalyst concentrations `[C_j]`**
+  — **non-negative** (mass-action positivity), clipped to `[w_min>0, w_max]` every step (the chemical
+  counterpart of 01's `g_min>0`).
 
-Mass-action kinetics give polynomial ODEs `d[X]/dt = Σ_r ν_{r,X}·rate_r`, where `ν_{r,X}` is the net
-stoichiometry of species `X` in reaction `r` and `rate_r = k_r·Π_reactants [·]`. These are integrated with
-**`scipy.integrate.solve_ivp(method="BDF")`** — the exact stiff-relaxation idiom in `npp_cell2.relax2`
-(fast annihilation + slow synaptic reactions = multi-timescale = genuinely stiff, the same regime as the
-two-mobility NPP cell). The relaxation is wrapped behind one thin seam:
+### 2.6 Numerics — the `npp_cell2.py` reuse, behind one `relax` seam
+
+Mass-action (and generalized-mass-action) kinetics give ODEs `d[X]/dt = Σ_r ν_{r,X}·rate_r`, integrated with
+**`scipy.integrate.solve_ivp(method="BDF")`** — the stiff-relaxation idiom in `npp_cell2.relax2` (fast
+annihilation + slow synaptic reactions = multi-timescale = genuinely stiff). One thin seam serves both
+constructions:
 
 ```
-relax(crn, clamps) → steady_state          # the chemical analog of the portfolio's shared relax seam
+relax(crn, clamps={}) → steady_state       # closed relaxation for the primary; clamped for the comparison
 ```
 
-`clamps` holds species held at fixed concentration (chemostat) — inputs in the free phase, and additionally
-the output drive in the nudged phase. The reaction-diffusion variant later plugs into this same seam,
+For the **primary**, `clamps` is empty in the free phase (inputs are initial totals; the system relaxes
+closed) and carries only the weak output nudge in the nudged phase. For the **comparison**, `clamps` holds the
+input rails (chemostat) plus the output drive. The reaction-diffusion variant later plugs into this same seam,
 unchanged in signature.
 
-**Mass-conservation laws.** The left null space of the stoichiometry matrix gives exact linear invariants
-(conserved moieties). These are computed once and become **test assertions** (invariant under integration to
-solver tolerance), the way `npp_cell2` conserves ion number — a strong correctness check on the RHS.
+**Conservation laws carry the inputs (primary).** The left null space of the stoichiometry matrix gives the
+conserved moieties; in the primary construction these **encode the inputs** (the input totals are the
+conserved quantities) and are exact invariants — they become **test assertions** (invariant under integration
+to solver tolerance), the way `npp_cell2` conserves ion number, and double as a numerics canary (§11.4).
 
 ---
 
@@ -129,52 +173,58 @@ clean. Every run emits an **audit record** stating, per weight update, who compu
 ### 3.0 Offline optimizer — the BOUNDARY control ("CPU computes the update")
 
 `scipy.optimize` (least-squares for the smooth/regression objective; `differential_evolution` as a
-gradient-free global fallback for parity) fits the trainable rate constants & catalyst concentrations to the
-task loss over the dataset. This is the **representability ceiling** — the best achievable task error if a CPU
-sets the chemistry. Always present; audit-tagged **`offline`** (allowed *only* in this control). If even this
-cannot separate the task within stoichiometric/stability limits, the foreclosure is **representational** (the
-kinetics cannot realize the map) — a clean, valuable result that mirrors the ionic cusp.
+gradient-free global fallback for parity) fits the trainable parameters — **interaction energies `w_{ij}`** for
+the energy-based primary, **rate constants / catalyst concentrations** for the driven comparison — to the task
+loss over the dataset. This is the **representability ceiling** — the best achievable task error if a CPU sets
+the chemistry, and the milestone-0 gate (§11.1 Rung 0 / §11.3). Always present; audit-tagged **`offline`**
+(allowed *only* in this control). If even this cannot separate the task within stoichiometric/stability limits,
+the foreclosure is **representational** (the kinetics cannot realize the map) — a clean, valuable result that
+mirrors the ionic cusp.
 
 ### 3.1 Chemical coupled-learning — the rigorous primary (fully physics-local)
 
-The two-phase contrastive rule (Stern, Hexner, Rocks, Liu, *PRX* 2021 form; the equilibrium-propagation limit
-of Scellier & Bengio 2017), translated to chemistry:
+On the **energy-based substrate (§2.3)** the two-phase contrastive rule is *rigorous* equilibrium propagation
+(Scellier & Bengio 2017; Stern/Hexner/Rocks/Liu *PRX* 2021), because the closed detailed-balanced CRN is a
+genuine gradient flow on the free energy `F`:
 
-1. **Free phase** — clamp the input rails (chemostat), relax → steady state; record each reaction's **local
-   flux/extent** `s_r(free)` — a genuine *reaction-local* chemical observable. The exact form (the
-   steady-state reaction rate `rate_r`, vs. its time-integrated extent) is **pinned by the keystone alignment
-   test** (§5.2): the plan commits to whichever local observable makes the contrast track the true gradient
-   as β→0, and that test is the proof the choice is correct. **Contingency (if the keystone is blocking):**
-   if neither local-observable form clears the alignment bar, loosen the operating criteria *incrementally and
-   transparently* — first try the alternative observable, then widen the operating β, then relax the alignment
-   threshold step-by-step — documenting each relaxation so the verdict reflects the **achieved** alignment
-   honestly (a relaxed bar reads as AMBIGUOUS, never a silently re-labelled PASS), per the portfolio's
-   pre-registration discipline.
-2. **Nudged phase** — inputs still clamped; additionally drive the output rail toward the target with a weak
-   influx of amplitude `β` (a chemostat/feed pulling `[R⁺]−[R⁻] → target`), relax → `s_r(nudged)`.
-3. **Local update** — for every trainable reaction, using *only* its own two-phase local quantity:
+1. **Free phase** — set the inputs (conserved totals), relax the **closed** CRN to its constrained free-energy
+   minimum `x_free`; record each interaction's **local co-activity** `⟨x_i·x_j⟩_free`.
+2. **Nudged phase** — add the **weak output conjugate force** `β·(target − output)` (a small bias to the
+   output species' chemical potential), relax → `x_nudged`; record `⟨x_i·x_j⟩_nudged`.
+3. **Local update** — for every trainable interaction, using *only* the two interacting species' concentrations:
 
    ```
-   Δk_r = (η / β) · [ s_r(nudged) − s_r(free) ]
+   Δw_{ij} = (η / β) · [ ⟨x_i·x_j⟩_nudged − ⟨x_i·x_j⟩_free ]      (since ∂F/∂w_{ij} = x_i·x_j)
    ```
 
-   `η` = learning rate (separate from nudge `β`). No global error signal touches a weight — this is the audit
-   point made concrete.
+   `η` = learning rate (separate from nudge `β`). As `β → 0` this is **exactly** `−η·∂L/∂w_{ij}`. No global
+   error signal touches a weight — the audit point made concrete. Audit label: **fully physics-local.**
 
 Two correctness commitments (mirroring 01 §3):
 
-- **Sign is verified, not asserted.** The `±` convention is pinned by the keystone test (§5): the local
-  update must descend the loss, checked against the finite-difference true gradient. A sign error fails the
-  alignment test — the test *is* the proof.
-- **β-sweep.** Coupled learning equals the true gradient only in the small-nudge limit. The spec runs a small
-  β-sweep to show the alignment-vs-β tradeoff and pick the operating β.
+- **Sign is verified, not asserted.** The `±` convention is pinned by the keystone test (§5.2): the update must
+  descend the loss, checked against the finite-difference / adjoint gradient. A sign error fails alignment —
+  the test *is* the proof.
+- **β-sweep.** EP equals the true gradient only in the small-nudge limit. A small β-sweep shows the
+  alignment-vs-β tradeoff and picks the operating β.
 
-**Honest scope of the guarantee.** The equilibrium-propagation gradient guarantee is *rigorous* only for
-**complex/detailed-balanced CRNs** (which are free-energy gradient flows with a Lyapunov function — the
-relative-entropy `F`). For general mass-action CRNs driven away from equilibrium, the flux-contrast rule is a
-*defined-from-local-observables heuristic* whose gradient-alignment we **measure** across the β-sweep. **Weak
-alignment is itself a pre-registered, reportable verdict** (a local rule that does not track the gradient in a
-non-equilibrium CRN), not a failure of the experiment. Audit label: **fully physics-local.**
+**Scope of the guarantee (now a feature, not a caveat).** Because the primary substrate is detailed-balanced
+*by construction*, the EP guarantee holds rigorously — so on the energy-based net the **keystone is also a
+correctness test of the implementation**: a clean alignment is expected, and a *failure there implicates a bug
+(or a numerics problem), not the physics*. This is the whole reason for the §2.3 construction.
+
+**Driven comparison (§2.4).** The same two-phase rule on the *driven* dual-rail net uses the **reaction-flux
+contrast** `Δs_r = s_r(nudged) − s_r(free)` (steady-state rate or time-integrated extent, pinned empirically).
+There EP is only a heuristic, so its gradient-alignment is **measured across the drive sweep** (§11.1), and the
+**§3.1 contingency** applies: if alignment is blocking, loosen the operating criteria *incrementally and
+transparently* (alternative observable → wider β → relaxed threshold), documenting each step so the verdict
+reflects the **achieved** alignment (a relaxed bar reads AMBIGUOUS, never a silently re-labelled PASS). The
+driven net's alignment-vs-drive curve is a reportable finding in its own right.
+
+**Model-free safety net (escape path, §11.1).** If neither EP variant tracks the gradient acceptably, the
+headline local rule falls back to **node perturbation** — perturb each reaction's rate, correlate with the
+global reward; a genuinely local, model-free rule that needs *no* gradient structure (built only if reached in
+the escape hierarchy, not up front).
 
 ### 3.2 Reward-modulated autocatalysis — the dual-role bracket (one-variable, most novel)
 
@@ -189,10 +239,11 @@ d[C_r]/dt ∝ [reactant_r] · [product_r] · [reward]          (potentiation; a 
 — literally an autocatalytic reaction whose rate is gated by local co-activity and the reward. Two **audit
 variants** of where the reward comes from:
 
-- **Chemical comparator (fully co-located).** The target is presented as a species; the error is computed by
-  *annihilating* the output rail against the target rail (`R⁺ + T⁻ → ∅`, `R⁻ + T⁺ → ∅`); the surviving
-  residual *is* the reward/error species. **Nothing external computes the update** — the chemistry computes
-  error and increment. Audit label: **fully co-located (one-variable).**
+- **Chemical comparator (fully co-located).** The target is presented as a species; the error `out − target`
+  is computed by *annihilation*. Since `out − target = (R⁺ + T⁻) − (R⁻ + T⁺)`, pool `P = R⁺ + T⁻` (plus) and
+  `M = R⁻ + T⁺` (minus) and run `P + M → ∅` to completion; the surviving residual `P − M` *is* the reward/error
+  species. **Nothing external computes the update** — the chemistry computes error and increment. Audit label:
+  **fully co-located (one-variable).** (Implemented and unit-tested in the plan's Task 10.)
 - **CPU reward (half co-located).** The error `e = target − output` is computed on CPU and injected as a
   reward influx; the increment is still the physical autocatalytic reaction. Audit label: **half co-located
   (teaching off-chemistry, increment physical)** — the 02-Manhattan bracket point.
@@ -206,12 +257,14 @@ bracket outcome — it locates *where on the audit spectrum* learning survives.
 | Rule | Error / teaching signal | Weight increment | Audit label |
 |---|---|---|---|
 | Offline optimizer (control) | CPU (global) | CPU sets rates | `offline` (ceiling) |
-| Chemical coupled-learning | local flux contrast (two physical relaxations) | from local contrast | **physics-local** |
+| Chemical coupled-learning (energy-based) | local two-relaxation contrast `Δ⟨x_i·x_j⟩` | from local contrast | **physics-local** |
 | Autocatalysis (chemical comparator) | chemical annihilation residual | autocatalytic, in-place | **co-located** |
 | Autocatalysis (CPU reward) | CPU computes error | autocatalytic, in-place | half co-located |
+| Node perturbation *(escape path, §11.1)* | global reward (scalar) | local rate perturbation × reward | physics-local (model-free) |
 
-This is the project's central deliverable: the same task and substrate, learned (or not) at four explicit
-points along the co-location axis.
+This is the project's central deliverable: the same task and substrate, learned (or not) at explicit points
+along the co-location axis. The first four are the headline spectrum; node perturbation is built only if the
+escape hierarchy (§11.1) reaches it.
 
 ---
 
@@ -242,12 +295,13 @@ Inputs use the `±1` dual-rail encoding (§2.2), matching the portfolio's parity
 ### 4.3 Data flow (per run)
 
 ```
-build_crn(species, reactions, I/O rails, trainable params)  →  init weights (k_r, [C_j] > 0)
+build_crn(I/O rails, trainable params)  →  init weights   # energy-based: w_ij ; driven: k_r,[C_j]>0
   for epoch in epochs:
-     free_phase(inputs)            → steady state, local fluxes s(free)
-     nudged_phase(inputs, tgt, β)  → s(nudged)          # coupled-learning
-        OR autocatalytic meta-step                       # autocatalysis bracket
-     Δweights = rule(...) ; weights ← clip(weights + Δ, w_min>0, w_max)    # mass-action positivity
+     free_phase(inputs)            → equilibrium; local quantity  ⟨x_i·x_j⟩(free)   # energy-based primary
+                                       (driven comparison: steady state; flux s_r(free))
+     nudged_phase(inputs, tgt, β)  → ⟨x_i·x_j⟩(nudged)  (driven: s_r(nudged))   # coupled-learning
+        OR autocatalytic meta-step                                              # autocatalysis bracket
+     Δweights = rule(...) ; weights ← clip(...)        # bounded signed (w_ij) or positive (k_r,[C_j])
      record separation / error
   evaluate vs offline ceiling  →  verdict + JSON
 ```
@@ -279,8 +333,16 @@ test-time check that it is correct.
 ### 5.2 The keystone test (carries the whole thesis)
 
 The chemical coupled-learning local update must converge to the **negative true gradient** as the nudge
-`β → 0`: sign-match fraction → 1, Pearson ρ → 1. This is the single test that proves "the chemistry computes
-the (correct) update," mirroring 01's keystone. A sign error or a non-gradient rule fails it.
+`β → 0`: sign-match fraction → 1, Pearson ρ → 1. This is the single measurement that proves "the chemistry
+computes the (correct) update," mirroring 01's keystone.
+
+- **On the energy-based primary (§2.3): a hard correctness test.** EP is rigorous on a gradient flow, so the
+  `Δ⟨x_i·x_j⟩` contrast *must* align with `−∇L` to solver tolerance. A failure here implicates a **bug or a
+  numerics problem (§11.4), not the physics** — fix it. This is exactly why the energy-based substrate is the
+  primary.
+- **On the driven comparison (§2.4): a measurement.** EP is a heuristic, so alignment is recorded across the
+  drive sweep (§11.1); weak alignment is a pre-registered, reportable finding (a local rule that does not track
+  the gradient in a non-equilibrium CRN), governed by the §3.1 contingency, **not** a failed test.
 
 ### 5.3 Pre-registered verdict (per task × rule; thresholds are config constants)
 
@@ -323,14 +385,16 @@ repo root, matching the `self-assembly` / sibling house pattern; a root `conftes
 
 | Module | Purpose | Origin |
 |---|---|---|
-| `crn.py` | CRN data model: `Species`/`Reaction` (stoichiometry, rate const, optional catalyst), dual-rail encode/decode, mass-action RHS `d[X]/dt`, conservation-law extraction; chemical-neuron network builders with designated I/O rails + trainable-parameter index | new |
-| `solver.py` | The **`relax(crn, clamps) → steady_state`** seam over `solve_ivp(method="BDF")`; reaction-flux readout; steady-state residual check | **port** of the `npp_cell2.py` stiff-integration idiom (provenance header) |
-| `tasks.py` | XOR/parity-2, parity-3 datasets (`±1` dual-rail); optional analog regression; **separation**/error metrics; **verdict** | new; `separation`/`verdict` idioms **ported** from `stage1_network.py` |
+| `crn.py` | CRN data model: `Reaction` (stoichiometry, rate const/optional catalyst), dual-rail encode/decode, mass-action RHS `d[X]/dt` + analytic Jacobian, conservation-law extraction; **two builders** — the energy-based closed net (primary; inputs as conserved totals) and the driven dual-rail net (comparison) — with designated I/O rails + trainable index | new |
+| `energy.py` | The energy-based substrate: free energy `F(x; w) = F_ideal + Σ w_{ij}x_i x_j`, chemical potentials `μ = ∂F/∂x`, **generalized-mass-action (activity-based) rates** for the detailed-balanced net, and the EP local quantity `⟨x_i·x_j⟩` | new |
+| `solver.py` | The **`relax(crn, clamps={}) → steady_state`** seam over `solve_ivp(method="BDF")` (closed *and* clamped); reaction-flux readout; steady-state residual gate | **port** of the `npp_cell2.py` stiff-integration idiom (provenance header) |
+| `tasks.py` | XOR/parity-2, parity-3 datasets (`±1` dual-rail); smooth analog regression; **separation**/error metrics; **verdict** | new; `separation`/`verdict` idioms **ported** from `stage1_network.py` |
 | `audit.py` | `AuditLog` + provenance constants (`offline`/`physics-local`/`co-located`/`half-co-located`); purity assertions | new (01's `audit.py` shape) |
-| `coupled_learning.py` | **Heart:** `free_phase`, `nudged_phase`, reaction-flux contrast, `local_update`, `train` | new |
+| `coupled_learning.py` | **Heart:** `free_phase`, `nudged_phase`, `local_update`, `train` — the **co-activity contrast `Δ⟨x_i·x_j⟩`** (energy-based primary) and the **flux contrast `Δs_r`** (driven comparison) | new |
 | `autocatalysis.py` | Reward-modulated autocatalytic rule: chemical comparator (annihilation residual) + three-factor Hebbian meta-reaction; `train`; both audit variants | new |
-| `baselines.py` | Offline-optimizer ceiling (`scipy.optimize`, using the adjoint gradient); **steady-state adjoint gradient** (primary) + analytic mass-action Jacobian `∂F/∂x`; **finite-difference cross-check**; gradient-alignment stats (`sign_match`, `rho`, `cosine`) | new |
+| `baselines.py` | Offline-optimizer ceiling (`scipy.optimize`, using the adjoint gradient); **steady-state adjoint gradient** (primary) + analytic Jacobian `∂F/∂x`; **finite-difference cross-check**; gradient-alignment stats (`sign_match`, `rho`, `cosine`) | new |
 | `experiment.py` | Driver: all rules × both tasks vs ceiling → per-(task,rule) verdict table + JSON; `main()` | new |
+| `node_perturbation.py` | *Contingency module* — model-free local rule (§11.1 escape 3); built **only if** the EP variants fail the keystone, not at milestone 0 | new (conditional) |
 
 ### Reuse boundary: port, don't import
 
@@ -350,8 +414,9 @@ finite-difference (no jax/autograd).
 | Test module | Key checks |
 |---|---|
 | `test_solver.py` | `relax` matches a hand-solved `A⇌B` equilibrium (known `Keq`); steady-state RHS ≈ 0; BDF converges; chemostat clamp held |
-| `test_crn.py` | mass-action RHS on a hand-computed reaction; **conservation laws invariant** under integration (to tol); dual-rail annihilation maintains the difference; builders produce valid topology + trainable index |
-| `test_coupled_learning.py` | **KEYSTONE** — `Δk_local` → `−∇L` (adjoint, FD-checked) as β→0 (sign-match→1, ρ→1); free/nudged relaxations differ; training reduces XOR error; 100 % `physics-local` |
+| `test_crn.py` | mass-action RHS + analytic Jacobian on a hand-computed reaction; **conservation laws invariant** (to tol) and **encode the inputs** in the energy-based net; dual-rail annihilation maintains the difference; both builders (energy-based, driven) produce valid topology + trainable index |
+| `test_energy.py` | free energy `F` and `μ = ∂F/∂x` on a hand case; **closed relaxation descends `F` monotonically** to the constrained minimum (gradient-flow Lyapunov check); `∂F/∂w_{ij} == x_i·x_j` (the EP-quantity identity) |
+| `test_coupled_learning.py` | **KEYSTONE (hard, energy-based)** — `Δw_{ij}` co-activity contrast `→ −∇L` (adjoint, FD-checked) as β→0 (sign-match→1, ρ→1) on the gradient-flow substrate; free/nudged relaxations differ; training reduces XOR error; 100 % `physics-local`. **(Driven comparison: same as a *measurement*, alignment recorded across the drive sweep.)** |
 | `test_autocatalysis.py` | chemical comparator residual = `target − output`; reward-modulated update moves the catalyst the correct way; XOR smoke converges; `co-located` audit asserted |
 | `test_tasks.py` | parity-2/parity-3 datasets & `±1` encoding correct; separation metric; verdict branches (PASS/BOUNDARY/FORECLOSE) |
 | `test_audit.py` | provenance tagging; purity assertions (physics-local / co-located); mixed run flagged |
@@ -370,9 +435,11 @@ The `test_coupled_learning.py` keystone (local rule ≡ true gradient as β→0)
   record.
 - **House code pattern:** small focused modules, functions return numbers, `main()` prints a table + dumps
   JSON, pytest one module per source, `git init`, frequent commits — **commit/push only when the user asks.**
-- **Mass-action positivity (physical constraint):** trainable parameters clipped to `[w_min>0, w_max]` every
-  step (the chemical counterpart of 01's `g_min>0`). Stability: any integration that diverges (runaway
-  concentrations) is flagged and that configuration recorded, not silently dropped.
+- **Parameter bounds (physical constraint):** energy-based **interaction energies `w_{ij}`** are bounded
+  signed `[−w_max, +w_max]`; driven-net / autocatalysis **rate constants & catalyst concentrations** are
+  **non-negative**, clipped to `[w_min>0, w_max]` (the chemical counterpart of 01's `g_min>0`). Clipping is
+  applied every step. Stability: any integration that diverges (runaway concentrations) is flagged and that
+  configuration recorded, not silently dropped.
 - **Reduction convention:** loss, task error, the adjoint gradient (FD-checked), and the coupled-learning
   contrast are all averaged over patterns (full-batch mean) so the local update and the true gradient are
   directly comparable.
@@ -410,24 +477,45 @@ event** (the observable that would falsify or weaken a claim) and the **cheapest
 designed to run early (mostly milestone 0/1) and to separate "the rule failed" from "the substrate can't"
 from "the numerics lied."
 
-### 11.1 Coupled-learning does not track the gradient on a driven (non-equilibrium) CRN — *the central bet*
+### 11.1 The gradient-flow guarantee and the escape hierarchy — *the central bet, now structured*
 
-- **Confidence-breaking event:** the flux-contrast local update fails to align with `−∇L` (adjoint) even as
-  β→0 — sign-match and ρ stay low (the keystone fails). The deepest risk: a computing CRN is *driven* (clamped
-  inputs = chemostats = sustained non-equilibrium), and the equilibrium-propagation gradient guarantee is
-  rigorous only for detailed-balanced CRNs.
-- **Probes (cheap → diagnostic):**
-  1. **Detailed-balance / deficiency check (structural, once):** test the constructed CRN for complex balance
-     (deficiency-zero / Wegscheider conditions) before training. Far-from-balanced ⇒ *predict* keystone
-     degradation rather than discover it after a full run.
-  2. **Drive sweep (localizes the cause):** measure alignment vs. input amplitude `c` (and nudge β). High
-     alignment near zero drive that degrades as drive grows pins the non-equilibrium drive as the cause — an
-     interpretable curve, not just a null.
-  3. **Reversibility ablation (confirms the cause):** rebuild with all reactions reversible at
-     near-detailed-balance rates and re-measure; recovery confirms the *drive* (not the rule) broke alignment.
-- **If confirmed:** the §3.1 contingency + AMBIGUOUS verdict apply; report the alignment-vs-drive curve (where
-  coupled learning stops being the gradient) as the result, and lean on the friendly smooth task for the clean
-  keystone.
+The deepest risk — coupled-learning not tracking the gradient — is **removed by construction** on the primary
+energy-based substrate (§2.3): a closed detailed-balanced CRN is a gradient flow, so EP is rigorous and the
+keystone becomes a *correctness test* (§5.2). But the energy-based primary can itself block, so the design
+keeps an **explicit, ordered escape hierarchy**. Each rung names its blocking condition, the probe that detects
+it, and the next rung. **No single construction is load-bearing** — this hierarchy *is* the project's
+robustness.
+
+**Rung 0 (primary): energy-based closed detailed-balanced CRN + contrastive-Hebbian EP rule.**
+- *Blocking A — representability:* a chemical Boltzmann machine at constrained equilibrium can't separate
+  parity-3. **Probe:** offline-fit the energy-based net on parity-3 (the §11.3 gate, run on *this* net),
+  milestone-0. → escape to Rung 1.
+- *Blocking B — numerics:* the generalized-mass-action (activity-based) kinetics are too stiff / ill-conditioned.
+  **Probe:** §11.4 guards (residual gate, adjoint≠FD canary). → escape to the **strict-mass-action
+  complex-balanced variant** (nonlinearity from higher-order complexes; weights = balanced rate constants),
+  still a gradient flow; if that also blocks, → Rung 1.
+- *Blocking C — keystone fails despite the gradient-flow guarantee:* this implicates a **bug or numerics, not
+  the physics** (§5.2). **Fix it; do not escape.**
+
+**Rung 1: grow capacity, then the driven dual-rail net (§2.4).**
+- First add hidden species / interaction terms to the energy-based net and re-probe representability.
+- If still blocked, switch to the **driven dual-rail chemical NN** (more expressive, strictly mass-action). EP
+  is now a heuristic ⇒ **measure** alignment across the **drive sweep** (vary input amplitude `c`, nudge `β`)
+  and the **reversibility ablation** (all-reversible near-detailed-balance rates). The §3.1 contingency governs
+  loosening; the alignment-vs-drive curve is a reportable finding (AMBIGUOUS if it learns only under a loosened
+  bar).
+
+**Rung 2: model-free node perturbation.**
+- If neither EP variant tracks the gradient acceptably, switch the headline local rule to **node perturbation**
+  (perturb each reaction's rate, correlate with the global reward) — local, model-free, needs no gradient
+  structure, arguably more chemically plausible than the two-phase clamp protocol. Build `node_perturbation.py`
+  here (not before).
+
+**Rung 3: forced PASS or clean foreclosure.**
+- **Compiled chemical gradient descent** (Vasić/Soloveichik; deferred §12) — guaranteed "chemistry computes the
+  update," heavy and off-thesis; the rule of last resort.
+- Otherwise a **clean documented FORECLOSE** with the thermodynamic reason named and the alignment-vs-drive
+  curve as the deliverable — still a valuable result.
 
 ### 11.2 Autocatalysis cannot do hidden-layer credit assignment → stalls on parity-3
 
@@ -509,6 +597,18 @@ from "the numerics lied."
 - Dillavou, Stern, Liu, Durian, *Demonstration of decentralized, physics-driven learning*, *PRApplied* 18,
   014040 (2022).
 - Scellier & Bengio, *Equilibrium Propagation*, *Front. Comput. Neurosci.* 2017 — the `β→0` gradient limit.
+- Horn & Jackson, *General mass action kinetics*, Arch. Ration. Mech. Anal. 1972; Feinberg, *Foundations of
+  Chemical Reaction Network Theory*, 2019 — complex balance, deficiency-zero, the free-energy Lyapunov function
+  (the gradient-flow basis of the §2.3 energy-based primary).
+- Mielke, *A gradient structure for reaction–diffusion systems and for energy-drift-diffusion*, Nonlinearity
+  2011; Maas, *Gradient flows of the entropy for finite Markov chains*, JFA 2011 — the Onsager/Wasserstein
+  gradient-flow structure that makes EP rigorous on closed detailed-balanced CRNs.
+- Ackley, Hinton, Sejnowski, *A learning algorithm for Boltzmann machines*, Cogn. Sci. 1985; Hopfield 1982 —
+  energy-based models; the contrastive-Hebbian `Δw_{ij} ∝ Δ⟨x_i x_j⟩` rule embodied chemically in §3.1.
+- Werfel, Xie & Seung, *Learning curves for stochastic gradient descent in linear feedforward networks*, 2005
+  (node perturbation); Williams, *REINFORCE*, Mach. Learn. 1992 — the model-free local rule of Rung 2 (§11.1).
+- Rao & Esposito, *Nonequilibrium thermodynamics of chemical reaction networks*, PRX 2016 — the driven-CRN
+  thermodynamics behind the §2.4 comparison and the alignment-vs-drive analysis.
 - Reuse: `self-assembly/npp_cell2.py` (the `solve_ivp` BDF stiff-relaxation idiom), `stage1_network.py`
   (parity harness, two-sided separation, verdict). Foreclosure context:
   `self-assembly/docs/superpowers/specs/2026-06-18-phase2b-stage2a-findings.md` (the passive-monotone parity
