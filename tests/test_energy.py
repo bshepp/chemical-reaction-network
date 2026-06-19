@@ -48,3 +48,18 @@ def test_replicator_conserves_group_totals_and_descends_F():
     assert x[2] < x[3]
     # F decreased from start to finish (gradient-flow Lyapunov)
     assert free_energy(net, x, w) <= free_energy(net, x0, w) + 1e-9
+
+
+def test_hopfield_topology_and_null_anchor():
+    import numpy as np
+    from energy import hopfield_net, input_clamp, init_state, relax_energy
+    net, lay, w0 = hopfield_net(n_in=2, n_hidden=3, seed=0)
+    assert len(lay.in_units) == 2 and len(lay.hid_units) == 3
+    assert w0.shape[0] == net.n_weights and net.n_weights > 0
+    # null anchor: with all weights zero, every free unit relaxes to value 0 -> output 0
+    out = []
+    for xin in ([1, 1], [1, -1], [-1, 1], [-1, -1]):
+        clamp = input_clamp(lay, np.array(xin, float))
+        x = relax_energy(net, np.zeros(net.n_weights), init_state(net, lay), clamp)
+        out.append(lay.value_of(x, lay.out_unit))
+    assert np.allclose(out, 0.0, atol=1e-4)
