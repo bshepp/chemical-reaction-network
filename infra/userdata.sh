@@ -5,9 +5,9 @@
 set -x
 exec > /var/log/crn-study.log 2>&1
 
-# Hard watchdog: terminate within 4 h no matter what happens below (the offline ceiling is
-# FD-through-stiff-BDF; the multi-seed fits parallelize across all cores but are still the cost).
-( sleep 14400; shutdown -h now ) &
+# Hard watchdog: terminate within 2 h no matter what happens below. The bounded ceiling (capped
+# evals + per-relaxation wall budget) should finish in well under an hour on 32 cores; 2 h is margin.
+( sleep 7200; shutdown -h now ) &
 
 BUCKET=3body-compute-290318
 PREFIX=chemical-reaction-network
@@ -21,13 +21,22 @@ cleanup() {
 }
 trap cleanup EXIT
 
+# Live observability: stream the log + partial results to S3 every 30 s so progress is watchable
+# (the EXIT trap is unreliable on a watchdog 'shutdown' kill, which is what left us blind before).
+( while true; do
+    sleep 30
+    aws s3 cp /var/log/crn-study.log s3://$BUCKET/$PREFIX/out/run.log >/dev/null 2>&1 || true
+    [ -f /opt/crn/headline_results.json ] && \
+      aws s3 cp /opt/crn/headline_results.json s3://$BUCKET/$PREFIX/out/headline_results.json >/dev/null 2>&1 || true
+  done ) &
+
 dnf install -y python3-pip
 pip3 install numpy scipy
 
 mkdir -p /opt/crn && cd /opt/crn
 aws s3 cp s3://$BUCKET/$PREFIX/code/ . --recursive
 
-# Headline verdict table (robust DE ceiling, workers=-1 = all cores) + parity-3 representability gate.
+# Headline verdict table (bounded multi-seed ceiling, all cores) + parity-3 representability gate.
 python3 headline_study.py --out headline_results.json --repr-hidden 4,6,8
 aws s3 cp /opt/crn/headline_results.json s3://$BUCKET/$PREFIX/out/headline_results.json
-# trap(EXIT) uploads the log and terminates the instance.
+# trap(EXIT) + the 30s streamer upload the log/results; instance self-terminates.
