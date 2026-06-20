@@ -7,7 +7,11 @@ import numpy as np
 from scipy.integrate import solve_ivp
 
 
-def relax_ode(rhs, x0, clamp, jac=None, t_max=400.0, rtol=1e-8, atol=1e-11, residual_tol=1e-5):
+# t_max default 2000: near marginal weight states (seen in parity-3 coupled-learning, |w|~0.7) a
+# slow mode needs a longer horizon to settle the free-species residual below residual_tol. BDF
+# strides through already-steady regions, so the larger horizon is ~free (~10% on easy relaxations)
+# and keeps the rigorous residual gate intact rather than loosening it. See findings O8 / I4b.
+def relax_ode(rhs, x0, clamp, jac=None, t_max=2000.0, rtol=1e-8, atol=1e-11, residual_tol=1e-5):
     x0 = np.asarray(x0, float).copy()
     clamped = np.array(sorted(clamp), int) if clamp else np.array([], int)
     for i, v in clamp.items():

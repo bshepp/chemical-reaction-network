@@ -86,6 +86,24 @@ All Minor findings below confirmed NON-blocking by the final review.
 - NEXT (if resumed): parity-3 deep-dive (raise relax t_max/loosen residual_tol for stiff weights; grow H); then
   finishing-a-development-branch (18 commits on feature/implement-plan, whole-branch review = ready to merge).
 
+## PARITY-3 DEEP-DIVE (2026-06-20, post-merge, on main)
+- Diagnosed the parity-3 relaxation failure: NOT large-weight stiffness (generic |w| up to ±8 converge fine at
+  t_max=400, ~0.1s). It's a SPECIFIC marginal transient — reproduced at epoch 152, |w|max=0.72, where 1/8 patterns
+  needs a longer horizon to settle below the 1e-5 gate (residual 4.06e-5). Fix probe: t_max=2000 → 8/8 converge at
+  ~free cost (0.47s vs 0.43s; BDF strides through steady regions). Loosening residual_tol also works but t_max keeps
+  the rigorous gate intact — chose that.
+- FIX: solver.py relax_ode default t_max 400→2000 (comment + findings ref). Fast suite (incl. keystone) 30 passed, no regression.
+- RESULT: parity-3 PASS! coupled-learning at H=4 (smallest tried) → final_sep=+1.935, err=0.003, 100% physics-local
+  (410s, 500 epochs). Grokking-like DELAYED TRANSITION: flat/negative through ~ep200, then sharp jump at ~ep225
+  (sep −2.3→+1.84, err 1.0→0.02). So parity-3 = PASS at physics-local — the chemistry escapes the parity wall.
+  No offline ceiling needed (the physics-local learner reaching separation IS the constructive proof).
+- autocatalysis parity-3 (η=0.05 chem): does NOT learn — err rose 1.1→2.0, sep→0, then BDF blow-up ~ep100 = BOUNDARY
+  (un-aligned 3-factor updates are numerically unstable; contrast with coupled-learning's well-behaved gradient).
+- FINAL TABLE: XOR {offline +1.996 / coupled PASS +1.983 / auto BOUNDARY}; parity-3 {coupled PASS +1.935 / auto BOUNDARY}.
+  Both tasks PASS at physics-local; both BOUNDARY at co-located. Keystone (thesis) stands.
+- Findings doc updated (O8 fix, O9 parity-3 PASS, I4b/I4c). README + CLAUDE.md updated. COMMIT/PUSH: solver.py t_max
+  400→2000 + findings + README + CLAUDE + parity3 data. (fast suite incl keystone 30 passed, no regression.)
+
 ## Minor findings (for final whole-branch review triage)
 - Task 1 solver.py: `relax_ode` has no function-level docstring (module docstring only).
 - Task 1 solver.py: optional `jac=` path is untested (no test exercises the Jacobian wrapper).

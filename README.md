@@ -59,10 +59,15 @@ Full test suite passes (35 tests).
 - **XOR — a PASS at the physics-local point:** representable (offline ceiling separation `+1.996`) and
   *learned to the ceiling* by coupled-learning (`+1.983`, 100% physics-local). The simpler co-located
   autocatalysis does **not** learn it (BOUNDARY — no hidden-layer credit assignment).
-- **parity-3 — an unresolved numerical boundary:** relaxations go stiff / fail the steady-state gate at
-  the large interaction energies parity-3 requires, and the offline ceiling is intractable there. On
-  this substrate the "parity wall" appears as relaxation-stiffness, not representational monotonicity.
-  Documented with escape paths (loosen relaxation tolerance/horizon, grow width, or the driven net).
+- **parity-3 — also a PASS at the physics-local point (escapes the parity wall):** coupled-learning
+  learns parity-3 at the smallest width tried (H=4), separation `+1.935`, error 0.003, 100%
+  physics-local — with a striking grokking-like *delayed transition* (~200 flat epochs, then a sharp
+  jump to the solution). It needed one ~free fix: raising the relaxation horizon (`t_max` 400→2000) so
+  a slow mode settles below the steady-state gate. No offline ceiling needed — the physics-local
+  learner reaching separation is itself the constructive proof of representability + learnability.
+- **The spectrum:** learning survives at `physics-local` (coupled-learning PASSes both tasks) and fails
+  at the simplest `co-located` point (autocatalysis BOUNDARY on both) — a boundary set by the rule's
+  credit-assignment power, not by audit purity (every cell is 100% pure at its provenance).
 
 Design record (historical): [spec](docs/superpowers/specs/2026-06-18-chemical-reaction-network-design.md)
 · [plan](docs/superpowers/plans/2026-06-18-chemical-reaction-network.md) · risk register: spec §11.

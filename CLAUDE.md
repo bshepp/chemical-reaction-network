@@ -19,16 +19,17 @@ at explicit points along the co-location axis: `offline` (CPU ceiling) → `phys
 FORECLOSE**, reported per (task × rule).
 
 **Status: implementation complete (M0–M4, merged to `main`).** All 12 plan tasks are built (TDD,
-per-task + whole-branch reviewed); the full suite passes (35 tests). The keystone passes — EP is
-rigorous on the energy substrate (`rho → 1.000`). **XOR is a PASS** at the physics-local point
-(coupled-learning learns it to the offline ceiling `+1.996`, 100% physics-local); **autocatalysis is
-a BOUNDARY** on XOR (no hidden-layer credit assignment); **parity-3 is an unresolved numerical
-boundary** (relaxations go stiff / fail the steady-state gate at the weights it requires; offline
-ceiling intractable there). Read `docs/superpowers/findings/2026-06-18-crn-findings.md` (and
-`...-keystone-alignment.md`) before further work. Compute-heavy ceilings run on AWS via
-`headline_study.py` + `infra/` (see the auto-memory `aws-compute-path`); the cheap learning rules run
-locally. **Open next step:** the parity-3 deep-dive (loosen relaxation tolerance/horizon for stiff
-weights, grow hidden width) — see findings §I4b. The plan/spec below are the historical design record.
+per-task + whole-branch reviewed); the full suite passes. The keystone passes — EP is rigorous on the
+energy substrate (`rho → 1.000`). **Both XOR and parity-3 are a PASS at the physics-local point:**
+coupled-learning learns XOR to the offline ceiling (`+1.996` → `+1.983`) and learns **parity-3**
+(sep `+1.935`, err 0.003, at H=4, with a grokking-like delayed transition), both 100% physics-local —
+the chemistry escapes the parity wall at the learnability level. **Autocatalysis is a BOUNDARY** on
+both (no hidden-layer credit assignment). parity-3 needed one ~free fix: `solver.py` `relax_ode`
+default `t_max` 400→2000 (a slow relaxation mode at a marginal transient; the rigorous residual gate
+is unchanged). Read `docs/superpowers/findings/2026-06-18-crn-findings.md` (and
+`...-keystone-alignment.md`) before further work; the offline ceiling needs AWS (`headline_study.py` +
+`infra/`, see auto-memory `aws-compute-path`) but the cheap learning rules run locally. The plan/spec
+below are the historical design record.
 
 ## Commands
 

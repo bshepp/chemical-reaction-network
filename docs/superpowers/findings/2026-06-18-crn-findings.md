@@ -5,10 +5,11 @@
   entropic (replicator) gradient flow on a free energy `F(x;w)`.
 - Audit question, asked of every weight update: **who computes the update?**
 - Status: implementation complete (12 tasks, M0–M4), all per-task reviews + a whole-branch review
-  clean. The keystone (the thesis-carrying test) passes. XOR is a PASS at the physics-local point
-  (coupled-learning learns it to the offline ceiling); autocatalysis is a BOUNDARY on XOR; parity-3
-  hits the substrate's numerical limit (unresolved, documented). The offline ceiling was computed on
-  AWS (c6i.8xlarge); the learning-rule cells locally. See O6–O8 / I4 / I4b.
+  clean. The keystone (the thesis-carrying test) passes. **Both XOR and parity-3 are a PASS at the
+  physics-local point** — coupled-learning learns each (XOR to the offline ceiling +1.996; parity-3
+  to sep +1.935 at H=4), 100% physics-local; autocatalysis is a BOUNDARY on both (no hidden-layer
+  credit assignment). The parity-3 result required a ~free relaxation-horizon fix (O8). The offline
+  ceiling was computed on AWS for XOR (intractable / not needed for parity-3). See O6–O9 / I1–I5.
 
 > **Observed** and **Interpretation** are kept strictly separate (house convention). Observed is
 > measured numbers only; interpretation is reasoning about them.
@@ -111,14 +112,42 @@ The last row is the original DEFAULT (eff. lr 6) used in the first AWS table: it
 slam to the ±8 clip, separation goes negative). At eff. lr ≤ 1 with ~250 epochs, coupled-learning
 reaches the offline ceiling.
 
-### O8. parity-3 numerical boundary (local)
+### O8. parity-3 relaxation non-convergence — diagnosed and fixed (local)
 
-Coupled-learning training on parity-3 (`hopfield_net(3,4)`, η=0.05, β=0.3) RAISED the steady-state
-gate during training: `relax_ode: not steady (max|residual|=4.06e-05 > 1e-5)` — at the weights
-parity-3 drives the net to, a relaxation does not converge to the residual tolerance within the
-default horizon. A separate autocatalysis parity-3 / XOR run hit `BDF failed: required step size less
-than spacing` at a stiff weight config. parity-3 thus sits at the substrate's practical numerical
-limit at this width/tolerance; no parity-3 verdict was obtained.
+Coupled-learning training on parity-3 first RAISED the steady-state gate at epoch 152
+(`not steady, max|residual|=4.06e-05 > 1e-5`). Diagnosed: this is NOT large-weight stiffness —
+generic weight vectors up to the ±8 clip relax fine at `t_max=400` (~0.1 s). It is a specific
+**marginal transient** (failing state `|w|max=0.72`, small) where 1 of the 8 patterns needs a longer
+horizon to settle one slow mode below `1e-5`. At the failing weights: `t_max=400` → 7/8 patterns
+converge; **`t_max=2000` → 8/8** (0.47 s vs 0.43 s — BDF strides through already-steady regions, so
+the longer horizon is ~free). Fix applied: `solver.py` `relax_ode` default `t_max` 400 → 2000, which
+keeps the rigorous `residual_tol=1e-5` gate intact (preferred over loosening the steadiness
+criterion). Fast suite incl. the keystone: 30 passed, no regression.
+
+### O9. parity-3 IS learned by coupled-learning (local, after the O8 fix)
+
+With the `t_max` fix, coupled-learning (η=0.05, β=0.3, the tuned eff-lr) on `hopfield_net(3,4)`
+(n_weights=21), parity-3, seed 0, 500 epochs:
+
+| epoch | err | sep |
+|-------|-------|--------|
+| 0 | 1.105 | −2.633 |
+| 150 | 0.855 | −1.524 |
+| 200 | 1.642 | −2.298 |
+| **225** | **0.020** | **+1.836** |
+| 300 | 0.007 | +1.899 |
+| 500 (final) | **0.003** | **+1.935** |
+
+Audit: **100% physics-local.** The trajectory shows a long plateau (sep negative, err ≈ 1 through
+~epoch 200) then a **sharp delayed transition** (~epoch 200–225: sep −2.3 → +1.84, err 1.0 → 0.02) to
+a clean solution — grokking-like. H=4 was the first (smallest) width tried and it sufficed, so the
+H-sweep early-exited. Autocatalysis on parity-3 was measured separately (η=0.05, chem comparator): it
+did NOT learn — error *rose* (1.1 → 2.0, sep → 0) and the run hit a BDF integration failure at ~epoch
+100. BOUNDARY (see I4c).
+
+No independent offline ceiling was computed for parity-3 (it is intractable, O6) and it is not needed:
+coupled-learning is a *physics-local* optimizer that found a separating weight set, which constructively
+proves parity-3 is both representable on this net AND learnable by the chemistry.
 
 ---
 
@@ -167,18 +196,42 @@ are 100% pure).
 The first AWS table reported coupled XOR as BOUNDARY (sep −1.385); that was a hyperparameter artifact
 (effective lr 6 → divergence, O7), not a learnability result — corrected here to PASS.
 
-### I4b. parity-3: a numerical boundary, not a clean verdict
+### I4b. parity-3: PASS at physics-local — the chemistry escapes the parity wall
 
-parity-3 was NOT resolved. Two independent walls (O6, O8): the offline ceiling is intractable at this
-config (each multi-seed fit ~1.5 h because the parity-3 weight regime is stiff), and coupled-learning
-training itself trips the steady-state gate (a relaxation fails to converge within the horizon at the
-weights parity-3 needs). On this substrate the canonical "parity wall" manifests not as a
-representational-monotonicity limit (the CRN is nonlinear and signed, so that wall is escaped by
-construction — see README) but as a **relaxation-stiffness / non-convergence limit**: simulating the
-parity-3-scale dynamics reliably is itself the binding constraint. Per the escape hierarchy (spec
-§11.1) this is where Rung 0 (energy net at this width/tolerance) blocks; the documented next moves are
-to grow capacity / loosen the relaxation tolerance and horizon, or escape to the driven net (Rung 1).
-This is recorded as a confidence-breaking event, not papered over.
+parity-3 — the portfolio-canonical "escape the parity wall" task — **is learned by the chemistry-native
+coupled-learning rule** (sep +1.935, err 0.003, 100% physics-local, at the smallest width tried, H=4;
+O9). This is a **PASS at the physics-local point**: the energy net both *represents* parity-3 and the
+chemistry *learns* it via local co-activity contrasts, with no CPU computing the update.
+
+The earlier "numerical boundary" (a prior revision of this section) was a diagnosis artifact, now
+resolved: the only real obstruction was a single slow relaxation mode at a marginal transient, cleared
+by a ~free horizon increase (O8) that leaves the rigorous steady-state gate intact. The offline ceiling
+remains intractable for parity-3 (O6) but is **not needed** — a physics-local optimizer reaching
+separation is itself the constructive proof of representability + learnability. The CRN's nonlinearity
++ signed dual-rail encoding mean the parity wall is escaped *by construction* at the representational
+level (README), and these results confirm it is also escaped at the **learnability** level by a
+chemistry-native rule.
+
+The delayed-transition trajectory (O9: ~200 flat epochs, then a sharp jump to the solution) is a
+notable secondary observation — the chemistry-native gradient descent exhibits grokking-like delayed
+generalization on parity-3.
+
+### I4c. The spectrum, summarized
+
+Across both tasks the audit spectrum has a clean internal structure, and it is about the *rule's*
+power, not audit purity (every cell is 100% pure at its provenance):
+
+| task | offline (CPU) | coupled (physics-local) | autocatalysis (co-located) |
+|------|---------------|-------------------------|----------------------------|
+| XOR | representable (+1.996) | **PASS** (+1.983) | BOUNDARY (≈0, err stays 1.0) |
+| parity-3 | (ceiling intractable; not needed) | **PASS** (+1.935) | BOUNDARY (err 1.1→2.0, BDF blow-up ~ep100) |
+
+The two-phase contrastive rule — which the keystone proved computes the true gradient — learns both
+tasks physics-locally; the simplest co-located three-factor rule learns neither (no hidden-layer
+credit assignment). On parity-3 the autocatalysis run not only failed to learn (error *rose*) but its
+un-aligned updates drove the net into a numerically pathological regime (a BDF integration failure ~ep
+100) — a direct contrast with coupled-learning's gradient-aligned updates, which stay well-behaved and
+converge. Learning survives at `physics-local` and fails at the simplest `co-located` point.
 
 ### I5. Reusable methodological notes (for the commons)
 

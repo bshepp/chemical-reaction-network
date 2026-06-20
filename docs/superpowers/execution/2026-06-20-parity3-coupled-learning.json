@@ -1,0 +1,12 @@
+{
+  "4": {
+    "n_weights": 21,
+    "final_sep": 1.935166006634835,
+    "best_sep": 1.935166006634835,
+    "final_err": 0.002704418604862383,
+    "physics_local": 1.0,
+    "epochs": 500,
+    "sec": 409.6,
+    "separated": true
+  }
+}
