@@ -18,9 +18,17 @@ at explicit points along the co-location axis: `offline` (CPU ceiling) → `phys
 (autocatalysis w/ CPU reward). Verdicts are pre-registered: **PASS / BOUNDARY / AMBIGUOUS /
 FORECLOSE**, reported per (task × rule).
 
-**Status: design + plan complete, implementation not started.** Only the skeleton exists
-(`requirements.txt`, `conftest.py`, `tests/`, README, `.gitignore`). No source modules are written
-yet. Build them by executing the plan task-by-task (see below).
+**Status: implementation complete (M0–M4, merged to `main`).** All 12 plan tasks are built (TDD,
+per-task + whole-branch reviewed); the full suite passes (35 tests). The keystone passes — EP is
+rigorous on the energy substrate (`rho → 1.000`). **XOR is a PASS** at the physics-local point
+(coupled-learning learns it to the offline ceiling `+1.996`, 100% physics-local); **autocatalysis is
+a BOUNDARY** on XOR (no hidden-layer credit assignment); **parity-3 is an unresolved numerical
+boundary** (relaxations go stiff / fail the steady-state gate at the weights it requires; offline
+ceiling intractable there). Read `docs/superpowers/findings/2026-06-18-crn-findings.md` (and
+`...-keystone-alignment.md`) before further work. Compute-heavy ceilings run on AWS via
+`headline_study.py` + `infra/` (see the auto-memory `aws-compute-path`); the cheap learning rules run
+locally. **Open next step:** the parity-3 deep-dive (loosen relaxation tolerance/horizon for stiff
+weights, grow hidden width) — see findings §I4b. The plan/spec below are the historical design record.
 
 ## Commands
 
@@ -156,12 +164,16 @@ never writes to it — adoption is yours to apply (pull model).
 
 **At session start, read:**
 - `../00-shared-harness/BULLETIN.md` — what's newly available + the **Recommended adoptions** (find this
-  project's entry; you're recorded `design-only` — re-sync plan↔spec, then run the M0 representability gate).
+  project's entry; it may still record an earlier phase — this project is now **implementation-complete**,
+  keystone PASS, XOR PASS, parity-3 a documented numerical boundary).
 - `../00-shared-harness/synthesis/glossary.md` — shared vocabulary; use these terms.
 
 **Check when relevant:** `../00-shared-harness/synthesis/verdict-registry.md` (portfolio scoreboard),
-`lessons-ledger.md` (esp. `benchmark-adequacy-gate`, `nudge-strength-is-task-scaled` for your EP rule,
-`abs-metric-conflates-overlap`), and `hardware-paths.md`.
+`lessons-ledger.md` (esp. `benchmark-adequacy-gate`, `nudge-strength-is-task-scaled` — directly relevant:
+the EP rule's effective lr `η/β` was the sensitive knob here, findings §O7), and `hardware-paths.md`
+(this project's FD-through-BDF ceiling is the reason it needed AWS — findings §I5).
 
 **Report back:** when you produce a reusable finding or module, leave it discoverable (a dated findings
-doc) so the commons can harvest it.
+doc) so the commons can harvest it. This project's harvest-ready findings:
+`docs/superpowers/findings/2026-06-18-crn-findings.md` (energy-vs-driven EP rigor; stiffness-is-the-cost;
+η/β sensitivity; run-the-cheap-part-locally) and `...-keystone-alignment.md`.

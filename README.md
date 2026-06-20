@@ -46,31 +46,49 @@ The same task and substrate, learned (or not) at four explicit points along the 
 
 ## Status
 
-Design and implementation plan are written; implementation is pending.
+**Implementation complete** (12 tasks, M0–M4; built test-first, per-task and whole-branch reviewed).
+Full test suite passes (35 tests).
 
-- Design spec: [`docs/superpowers/specs/2026-06-18-chemical-reaction-network-design.md`](docs/superpowers/specs/2026-06-18-chemical-reaction-network-design.md)
-- Implementation plan: [`docs/superpowers/plans/2026-06-18-chemical-reaction-network.md`](docs/superpowers/plans/2026-06-18-chemical-reaction-network.md)
-- Risk register & diagnostic probes: spec §11.
+**Headline results** (full account: [`docs/superpowers/findings/2026-06-18-crn-findings.md`](docs/superpowers/findings/2026-06-18-crn-findings.md)):
 
-## Planned layout
+- **The thesis result (keystone):** on the gradient-flow energy substrate the chemistry-native
+  coupled-learning update *is* the true gradient — alignment `rho → 1.000` as the nudge `β → 0`.
+  Because the substrate is a genuine gradient flow, equilibrium propagation is rigorous, not heuristic.
+- **Energy-vs-driven contrast:** the same recipe gives `rho = 1.000` on the energy net and `rho ≈ −0.076`
+  on the *driven* mass-action net (not a gradient flow ⇒ EP is only a heuristic there).
+- **XOR — a PASS at the physics-local point:** representable (offline ceiling separation `+1.996`) and
+  *learned to the ceiling* by coupled-learning (`+1.983`, 100% physics-local). The simpler co-located
+  autocatalysis does **not** learn it (BOUNDARY — no hidden-layer credit assignment).
+- **parity-3 — an unresolved numerical boundary:** relaxations go stiff / fail the steady-state gate at
+  the large interaction energies parity-3 requires, and the offline ceiling is intractable there. On
+  this substrate the "parity wall" appears as relaxation-stiffness, not representational monotonicity.
+  Documented with escape paths (loosen relaxation tolerance/horizon, grow width, or the driven net).
+
+Design record (historical): [spec](docs/superpowers/specs/2026-06-18-chemical-reaction-network-design.md)
+· [plan](docs/superpowers/plans/2026-06-18-chemical-reaction-network.md) · risk register: spec §11.
+
+## Layout
 
 | Module | Responsibility |
 |---|---|
-| `crn.py` | mass-action CRN model, RHS, analytic Jacobian, conservation laws, dual-rail encoding, chemical-MLP builder |
-| `solver.py` | the `relax` seam over `scipy.solve_ivp(BDF)` with a steady-state residual gate |
-| `tasks.py` | XOR / parity-3 / smooth-regression datasets, separation/error metrics, verdict logic |
-| `audit.py` | the provenance log ("who computes the update?") |
-| `baselines.py` | offline-optimizer ceiling; steady-state adjoint gradient + finite-difference cross-check; alignment stats |
+| `solver.py` | the `relax_ode` seam over `scipy.solve_ivp(BDF)` with a steady-state residual gate (both substrates relax through it) |
+| `energy.py` | **primary substrate** — energy-based net as a replicator gradient flow on a free energy; `hopfield_net` builder |
+| `crn.py` | general mass-action CRN model, RHS, analytic Jacobian, conservation laws, dual-rail encoding (backs the driven net) |
+| `tasks.py` | XOR / parity-3 / smooth-regression datasets, two-sided separation/error metrics, verdict logic |
+| `audit.py` | the provenance log ("who computes the update?") + purity assertions |
+| `baselines.py` | offline-optimizer ceiling; finite-difference true-gradient oracle; alignment stats |
 | `coupled_learning.py` | the two-phase chemical coupled-learning rule (the heart) |
-| `autocatalysis.py` | reward-modulated autocatalysis (the dual-role bracket) |
+| `autocatalysis.py` | reward-modulated autocatalysis (the dual-role bracket; chemical comparator / CPU reward) |
 | `experiment.py` | driver — per-(task × rule) verdict table + JSON |
+| `driven.py` | the driven mass-action comparison net (spec §11.1 Rung 1) |
+| `headline_study.py`, `infra/` | the compute-heavy headline run (robust multi-seed ceiling) + its AWS launcher |
 
-## Running (once implemented)
+## Running
 
 ```bash
 pip install -r requirements.txt
-python -m pytest -q          # full test suite
-python experiment.py         # reproduce the verdict table + experiment_results.json
+python -m pytest -q          # full test suite (the offline-ceiling tests are slow — minutes)
+python experiment.py         # the per-(task × rule) verdict table + experiment_results.json
 ```
 
 ## Method & conventions
