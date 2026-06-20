@@ -236,9 +236,13 @@ def representability_gate(cfg, *, hidden_widths=(4, 6, 8), nproc=1):
             "verdict": "REPRESENTABLE" if representable else "REPRESENTATIONAL_FORECLOSE"}
 
 
+# Learning-rule hyperparameters: the coupled-learning update is (eta/beta)*contrast; the original
+# eta=0.3/beta=0.05 (eff. lr 6) DIVERGES into the weight clip. eta=0.05/beta=0.3 (eff. lr ~0.17) with
+# ~250 epochs reaches the offline ceiling on XOR (findings O7). NOTE: the offline ceiling is tractable
+# for XOR (~8 min on 32 cores) but NOT for parity-3 at this width/tolerance (findings O6/O8).
 DEFAULT = {"n_hidden": 4, "w_max": 8.0, "noise_floor": 0.05,
            "ceiling_maxiter": 80, "ceiling_maxfun": 4000, "ceiling_seeds": 12,
-           "beta": 0.05, "eta": 0.3, "auto_eta": 0.1, "epochs": 60}
+           "beta": 0.3, "eta": 0.05, "auto_eta": 0.05, "epochs": 250}
 
 QUICK = {"n_hidden": 3, "w_max": 8.0, "noise_floor": 0.05,
          "ceiling_maxiter": 4, "ceiling_maxfun": 60, "ceiling_seeds": 2,

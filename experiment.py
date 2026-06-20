@@ -25,8 +25,11 @@ def _json_safe(obj):
     return obj
 
 
-DEFAULT = {"epochs": 60, "offline_maxiter": 250, "beta": 0.05, "eta": 0.3,
-           "auto_eta": 0.1, "n_hidden": 4, "noise_floor": 0.05}
+# The coupled-learning update is (eta/beta)*contrast; eta=0.3/beta=0.05 (eff. lr 6) diverges into the
+# weight clip. eta=0.05/beta=0.3 (eff. lr ~0.17) with ~250 epochs reaches the offline ceiling on XOR
+# (findings 2026-06-18-crn-findings.md O7). Report the effective lr (eta/beta), not eta/beta alone.
+DEFAULT = {"epochs": 250, "offline_maxiter": 250, "beta": 0.3, "eta": 0.05,
+           "auto_eta": 0.05, "n_hidden": 4, "noise_floor": 0.05}
 TASKS = {"xor": xor_data, "parity3": lambda: parity_data(3)}
 
 
