@@ -1,0 +1,79 @@
+{
+  "config": {
+    "n_hidden": 4,
+    "w_max": 8.0,
+    "noise_floor": 0.05,
+    "ceiling_maxiter": 80,
+    "ceiling_maxfun": 4000,
+    "ceiling_seeds": 12,
+    "beta": 0.05,
+    "eta": 0.3,
+    "auto_eta": 0.1,
+    "epochs": 60
+  },
+  "verdict_table": {
+    "xor/offline_ceiling": {
+      "rule_score": 1.996383424884154,
+      "ceiling_score": 1.996383424884154,
+      "sign_match": null,
+      "rho": null,
+      "verdict": {
+        "status": "n/a"
+      },
+      "audit_fraction": 1.0,
+      "ceiling_optimizer": "multiseed_lbfgsb(n_seeds=12,maxfun=4000,rtol=1e-05,relax_budget=0.6s)",
+      "ceiling_nfev": 23076
+    },
+    "xor/coupled": {
+      "rule_score": -1.384969571189571,
+      "ceiling_score": 1.996383424884154,
+      "sign_match": 1.0,
+      "rho": 0.9999861677894819,
+      "verdict": {
+        "status": "BOUNDARY",
+        "rule_score": -1.384969571189571,
+        "ceiling_score": 1.996383424884154,
+        "sign_match": 1.0,
+        "rho": 0.9999861677894819,
+        "noise_floor": 0.05,
+        "loosened": false
+      },
+      "audit_fraction": 1.0
+    },
+    "xor/autocatalysis_chem": {
+      "rule_score": -4.232746562723431e-10,
+      "ceiling_score": 1.996383424884154,
+      "sign_match": null,
+      "rho": null,
+      "verdict": {
+        "status": "BOUNDARY",
+        "rule_score": -4.232746562723431e-10,
+        "ceiling_score": 1.996383424884154,
+        "sign_match": 1.0,
+        "rho": 1.0,
+        "noise_floor": 0.05,
+        "loosened": false
+      },
+      "audit_fraction": 1.0
+    },
+    "xor/autocatalysis_cpu": {
+      "rule_score": -4.2360963804149837e-10,
+      "ceiling_score": 1.996383424884154,
+      "sign_match": null,
+      "rho": null,
+      "verdict": {
+        "status": "BOUNDARY",
+        "rule_score": -4.2360963804149837e-10,
+        "ceiling_score": 1.996383424884154,
+        "sign_match": 1.0,
+        "rho": 1.0,
+        "noise_floor": 0.05,
+        "loosened": false
+      },
+      "audit_fraction": 1.0
+    }
+  },
+  "representability_gate": {
+    "status": "pending"
+  }
+}
