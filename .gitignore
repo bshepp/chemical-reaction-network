@@ -30,3 +30,4 @@ experiment_results.json
 *.swp
 .DS_Store
 Thumbs.db
+headline_results.json
