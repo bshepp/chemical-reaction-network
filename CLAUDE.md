@@ -146,8 +146,9 @@ offline optimizer can't separate it, that's a representational FORECLOSE — a v
   over patterns, so the local update and the true gradient are directly comparable.
 - **Port, don't import.** This repo is standalone. It only *reads* `F:\science-projects\self-assembly`
   (read-only) and ports the few idioms it needs (the `solve_ivp` BDF idiom into `solver.py`; the
-  `separation`/`verdict` idioms into `tasks.py`) with provenance headers. It writes nothing outside
-  this repo and does not touch `00-shared-harness` or sibling projects `01`–`04` (concurrent sessions).
+  `separation`/`verdict` idioms into `tasks.py`) with provenance headers. It writes nothing into sibling
+  projects `01`–`04` (concurrent sessions); the one outward path is an upward contribution to
+  `00-shared-harness` via the promotion-branch handoff (see "The commons"), never by editing its `master`.
 - **House code pattern:** small focused flat modules; functions return numbers; each runnable module
   has a `main()` that prints a table and dumps JSON.
 - **Findings docs** (`docs/superpowers/findings/`): keep an **Observed** section strictly separate from
@@ -160,8 +161,10 @@ offline optimizer can't separate it, that's a representational FORECLOSE — a v
 ## The commons — read at session start
 
 `00` (`../00-shared-harness/`, repo `physical-learning-commons`) is the portfolio's shared **commons**:
-it harvests cross-project lessons and advertises what each project should adopt. It *reads* this repo but
-never writes to it — adoption is yours to apply (pull model).
+it harvests cross-project lessons and advertises what each project should adopt. **Two directions:**
+*down*, `00` advertises (it publishes `BULLETIN.md` and you port what's recommended — a pull model; the one
+thing it writes into this repo is this pointer); *up*, you contribute reusable work to the commons via the
+**promotion-branch handoff** below (the old "never touch `00`" rule is lifted for this).
 
 **At session start, read:**
 - `../00-shared-harness/BULLETIN.md` — what's newly available + the **Recommended adoptions** (find this
@@ -174,7 +177,10 @@ never writes to it — adoption is yours to apply (pull model).
 the EP rule's effective lr `η/β` was the sensitive knob here, findings §O7), and `hardware-paths.md`
 (this project's FD-through-BDF ceiling is the reason it needed AWS — findings §I5).
 
-**Report back:** when you produce a reusable finding or module, leave it discoverable (a dated findings
-doc) so the commons can harvest it. This project's harvest-ready findings:
-`docs/superpowers/findings/2026-06-18-crn-findings.md` (energy-vs-driven EP rigor; stiffness-is-the-cost;
-η/β sensitivity; run-the-cheap-part-locally) and `...-keystone-alignment.md`.
+**Contribute up (promotion-branch handoff):** with a reusable module or harvest-ready finding, stage it in
+`../00-shared-harness/` on a branch `promote/05-<topic>` with a root `PROMOTION-05.md` handoff (generalize
+code into the `commons/` stubs with attribution, or add lessons to `synthesis/`; flag provisional spots
+`# RECONCILE(00-agent): …`). **Keep it local — don't push, don't touch `00`'s `master` or `BULLETIN.md`.**
+The 00 agent reviews → merges (`--no-ff`) → advertises → deletes the branch. This project's harvest-ready
+findings: `docs/superpowers/findings/2026-06-18-crn-findings.md` (energy-vs-driven EP rigor;
+stiffness-is-the-cost; η/β sensitivity; run-the-cheap-part-locally) and `...-keystone-alignment.md`.
