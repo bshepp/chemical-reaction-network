@@ -28,7 +28,7 @@ def test_common_mode_cancels_more_than_independent():
         cm = noisy_local_update(net, w0, lay, X, y, beta=0.1, eta=0.017, sigma=0.05,
                                 rng=np.random.default_rng(s), common_mode=True)
         ind = noisy_local_update(net, w0, lay, X, y, beta=0.1, eta=0.017, sigma=0.05,
-                                 rng=np.random.default_rng(s), common_mode=False)
+                                 rng=np.random.default_rng(s + 1000), common_mode=False)
         dev_cm.append(np.linalg.norm(cm - clean))
         dev_ind.append(np.linalg.norm(ind - clean))
     # independent deviation is several-fold larger than common-mode (the subtraction is the cause)
