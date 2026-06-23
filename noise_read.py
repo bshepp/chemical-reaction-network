@@ -65,3 +65,72 @@ def noisy_train(net, w0, lay, X, y, *, beta, eta, epochs, sigma, rng, common_mod
         w = np.clip(w + noisy_local_update(net, w, lay, X, y, beta, eta, sigma, rng,
                                            common_mode, audit), -w_max, w_max)
     return {"w": w, "outputs": forward_outputs(net, w, lay, X)}
+
+
+# --- sweep driver + classifier ---
+from energy import hopfield_net
+from tasks import xor_data, parity_data, separation
+
+
+def sweep_read(tasks, sigmas, betas, conditions, n_seeds, *, epochs=250, eff_lr=0.17, hidden=4):
+    results = {}
+    for tname, (X, y, n_in) in tasks.items():
+        for beta in betas:
+            eta = eff_lr * beta                 # hold effective lr fixed across the beta-sweep
+            for cond in conditions:
+                for sigma in sigmas:
+                    seps = []
+                    for s in range(n_seeds):
+                        net, lay, w0 = hopfield_net(n_in, hidden, seed=s)
+                        out = noisy_train(net, w0, lay, X, y, beta=beta, eta=eta, epochs=epochs,
+                                          sigma=sigma, rng=np.random.default_rng(1000 + s),
+                                          common_mode=(cond == "common"))
+                        seps.append(separation(out["outputs"], y))
+                    results[(tname, sigma, beta, cond)] = float(np.mean(seps))
+    return results
+
+
+def sigma_star(results, task, beta, cond, sigmas, noise_floor=0.05):
+    """Smallest sigma>0 at which mean separation drops below 3*noise_floor; inf if never."""
+    thresh = 3 * noise_floor
+    for sigma in sorted(s for s in sigmas if s > 0):
+        if results[(task, sigma, beta, cond)] < thresh:
+            return sigma
+    return float("inf")
+
+
+def classify_c(results, task, sigmas, betas, sigma_realistic=0.01):
+    """Frozen pre-registered verdict (spec 1.5)."""
+    bmin, bmax = min(betas), max(betas)
+    s_ind = sigma_star(results, task, bmin, "independent", sigmas)   # most-exposed beta
+    s_cm = sigma_star(results, task, bmin, "common", sigmas)
+    s_ind_hi = sigma_star(results, task, bmax, "independent", sigmas)
+    if s_ind <= sigma_realistic / 10 and s_ind <= s_cm / 10 and s_ind <= s_ind_hi:
+        return "CONFIRMED"
+    if s_ind >= sigma_realistic:
+        return "EXCEPTION"
+    return "AMBIGUOUS"
+
+
+def main():
+    import json
+    sigmas = [0.0, 1e-4, 3e-4, 1e-3, 3e-3, 1e-2, 3e-2, 1e-1]
+    betas = [0.3, 0.1, 0.03]
+    conditions = ["independent", "common"]
+    tasks = {"xor": (*xor_data(), 2), "parity3": (*parity_data(3), 3)}
+    results = sweep_read(tasks, sigmas, betas, conditions, n_seeds=3)
+    out = {f"{t}|{s}|{b}|{c}": v for (t, s, b, c), v in results.items()}
+    verdicts = {t: classify_c(results, t, sigmas, betas) for t in tasks}
+    with open("noise_read_results.json", "w") as f:
+        json.dump({"results": out, "verdicts": verdicts, "sigma_realistic": 0.01}, f, indent=2)
+    print(f"\n{'task':<8}{'beta':>6}{'cond':>12}  sep vs sigma")
+    for t in tasks:
+        for b in betas:
+            for c in conditions:
+                row = "  ".join(f"{results[(t,s,b,c)]:+.2f}" for s in sigmas)
+                print(f"{t:<8}{b:>6}{c:>12}  {row}")
+    print("\nverdicts:", verdicts)
+
+
+if __name__ == "__main__":
+    main()

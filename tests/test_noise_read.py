@@ -41,3 +41,39 @@ def test_noisy_coactivity_shape_and_noiseless_identity():
     x = relax_energy(net, w0, init_state(net, lay), input_clamp(lay, np.array([1.0, -1.0])))
     zero = np.zeros(len(_relaxed_units(lay)))
     assert np.allclose(noisy_coactivity(net, lay, x, zero), coactivity(net, x), atol=1e-12)
+
+
+# --- Task 2: classifier tests (synthetic results, no training) ---
+from noise_read import classify_c, sigma_star
+
+_SIGS = [0.0, 1e-4, 1e-3, 1e-2, 1e-1]
+_BETAS = [0.3, 0.03]
+
+
+def _mk(ind_star, cm_star, ind_star_hi):
+    # build a results dict where independent forecloses at ind_star (beta=0.03) / ind_star_hi
+    # (beta=0.3) and common-mode at cm_star (beta=0.03); separation 1.0 above, 0.0 below.
+    r = {}
+    for t in ("xor",):
+        for b, istar in ((0.03, ind_star), (0.3, ind_star_hi)):
+            for cond, star in (("independent", istar), ("common", cm_star if b == 0.03 else 1e9)):
+                for s in _SIGS:
+                    r[(t, s, b, cond)] = 0.0 if (s >= star and s > 0) else 1.0
+    return r
+
+
+def test_classify_c_confirmed():
+    # independent forecloses at 1e-4 (<=1e-3), common-mode only at 1e-1 (>=10x), worse at small beta
+    r = _mk(ind_star=1e-4, cm_star=1e-1, ind_star_hi=1e-2)
+    assert classify_c(r, "xor", _SIGS, _BETAS) == "CONFIRMED"
+
+
+def test_classify_c_exception():
+    # never forecloses below realistic (independent star = inf)
+    r = _mk(ind_star=1e9, cm_star=1e9, ind_star_hi=1e9)
+    assert classify_c(r, "xor", _SIGS, _BETAS) == "EXCEPTION"
+
+
+def test_sigma_star_picks_first_foreclosure():
+    r = {("xor", s, 0.03, "independent"): (0.0 if s >= 1e-2 and s > 0 else 1.0) for s in _SIGS}
+    assert sigma_star(r, "xor", 0.03, "independent", _SIGS) == 1e-2
