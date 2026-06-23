@@ -20,3 +20,21 @@ def test_offline_fit_driven_improves_separation():
     fit = offline_fit_driven(crn, k0, dlay, X, y, maxiter=60)
     base = __import__("tasks").separation(forward_driven(crn, k0, dlay, X), y)
     assert fit["sep"] >= base    # offline optimization does not worsen separation
+
+
+from noise_intrinsic import classify_d
+
+
+def test_classify_d_noise_helps():
+    sweep = {10: (0.30, 0.01), 100: (0.25, 0.01), 1000: (0.16, 0.01)}  # finite omega beats det
+    assert classify_d(sweep, sep_det=0.15) == "NOISE-HELPS"
+
+
+def test_classify_d_noise_tax():
+    sweep = {10: (0.02, 0.01), 100: (0.08, 0.01), 1000: (0.14, 0.01)}  # monotone down as omega falls
+    assert classify_d(sweep, sep_det=0.15) == "NOISE-TAX"
+
+
+def test_classify_d_flat():
+    sweep = {10: (0.15, 0.01), 100: (0.15, 0.01), 1000: (0.15, 0.01)}
+    assert classify_d(sweep, sep_det=0.15) == "FLAT"
