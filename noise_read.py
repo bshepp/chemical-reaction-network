@@ -72,22 +72,47 @@ from energy import hopfield_net
 from tasks import xor_data, parity_data, separation
 
 
-def sweep_read(tasks, sigmas, betas, conditions, n_seeds, *, epochs=250, eff_lr=0.17, hidden=4):
-    results = {}
+def _sweep_cell(job):
+    """One grid cell at one seed: build the net, run noisy_train, return (key, seed, separation).
+    Module-level + plain-data arg so it is picklable for multiprocessing.Pool (the net is built
+    INSIDE the worker, not pickled). Deterministic: net seed = `seed`, noise rng = default_rng(1000+seed)
+    -- identical to the sequential path regardless of execution order, so parallel == sequential."""
+    tname, X, y, n_in, sigma, beta, eta, cond, seed, epochs, hidden = job
+    net, lay, w0 = hopfield_net(n_in, hidden, seed=seed)
+    out = noisy_train(net, w0, lay, X, y, beta=beta, eta=eta, epochs=epochs, sigma=sigma,
+                      rng=np.random.default_rng(1000 + seed), common_mode=(cond == "common"))
+    return (tname, sigma, beta, cond), seed, float(separation(out["outputs"], y))
+
+
+def sweep_read(tasks, sigmas, betas, conditions, n_seeds, *, epochs=250, eff_lr=0.17, hidden=4,
+               nproc=1):
+    """Run the (task x sigma x beta x condition x seed) grid; return {(task,sigma,beta,cond): mean_sep}.
+    The grid cells are independent -> with nproc>1 they run across processes (the 288-cell C grid is
+    embarrassingly parallel; on a 32-core box this is ~minutes vs ~hours). nproc=1 (default) is the
+    original sequential path. eff_lr is held fixed across the beta-sweep via eta = eff_lr * beta."""
+    jobs = []
     for tname, (X, y, n_in) in tasks.items():
         for beta in betas:
             eta = eff_lr * beta                 # hold effective lr fixed across the beta-sweep
             for cond in conditions:
                 for sigma in sigmas:
-                    seps = []
                     for s in range(n_seeds):
-                        net, lay, w0 = hopfield_net(n_in, hidden, seed=s)
-                        out = noisy_train(net, w0, lay, X, y, beta=beta, eta=eta, epochs=epochs,
-                                          sigma=sigma, rng=np.random.default_rng(1000 + s),
-                                          common_mode=(cond == "common"))
-                        seps.append(separation(out["outputs"], y))
-                    results[(tname, sigma, beta, cond)] = float(np.mean(seps))
-    return results
+                        jobs.append((tname, X, y, n_in, sigma, beta, eta, cond, s, epochs, hidden))
+    fits = None
+    if nproc and nproc > 1:
+        import multiprocessing as mp
+        try:  # Linux fork works; a sandbox that can't spawn (e.g. Windows) falls back, never hangs.
+            with mp.Pool(processes=min(nproc, len(jobs))) as pool:
+                fits = pool.map(_sweep_cell, jobs)
+        except Exception as e:
+            print(f"[sweep] Pool unavailable ({type(e).__name__}); sequential fallback", flush=True)
+            fits = None
+    if fits is None:
+        fits = [_sweep_cell(j) for j in jobs]
+    seps = {}
+    for key, _seed, sep in fits:
+        seps.setdefault(key, []).append(sep)
+    return {key: float(np.mean(v)) for key, v in seps.items()}
 
 
 def sigma_star(results, task, beta, cond, sigmas, noise_floor=0.05):
@@ -113,12 +138,17 @@ def classify_c(results, task, sigmas, betas, sigma_realistic=0.01):
 
 
 def main():
-    import json
+    import json, argparse, os
+    ap = argparse.ArgumentParser(description="Experiment C read-noise sweep + classify_c.")
+    ap.add_argument("--nproc", type=int, default=1,
+                    help="processes for the grid (1 = sequential; on AWS pass the core count).")
+    args = ap.parse_args()
     sigmas = [0.0, 1e-4, 3e-4, 1e-3, 3e-3, 1e-2, 3e-2, 1e-1]
     betas = [0.3, 0.1, 0.03]
     conditions = ["independent", "common"]
     tasks = {"xor": (*xor_data(), 2), "parity3": (*parity_data(3), 3)}
-    results = sweep_read(tasks, sigmas, betas, conditions, n_seeds=3)
+    print(f"[noise_read] C sweep: nproc={args.nproc}", flush=True)
+    results = sweep_read(tasks, sigmas, betas, conditions, n_seeds=3, nproc=args.nproc)
     out = {f"{t}|{s}|{b}|{c}": v for (t, s, b, c), v in results.items()}
     verdicts = {t: classify_c(results, t, sigmas, betas) for t in tasks}
     with open("noise_read_results.json", "w") as f:
