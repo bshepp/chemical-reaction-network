@@ -172,9 +172,10 @@ minutes and self-terminated:
   sequential fallback hit the same raise uncaught.)
 - **Why it could not settle:** `CEIL_TMAX=60` (the ceiling's loose-probe horizon) is too short for
   parity-3's separating region — the *same* slow relaxation mode as O8. At t=60 a fit point's worst
-  residual hung at ~1.2e-5, just over the 1e-5 gate. A local probe (`scratchpad/probe_tmax.py`)
-  measured that raising the horizon is ~free on already-steady relaxations (BDF strides: 0.184 s @t=60
-  → 0.197 s @t=2000 for 8 patterns) while it lets the slow mode settle below the gate.
+  residual hung at ~1.2e-5, just over the 1e-5 gate. A local probe (`probe_tmax.py`, committed at the
+  repo root — `python probe_tmax.py`) measured that raising the horizon is ~free on already-steady
+  relaxations (BDF strides: wall time ~flat as t_max grows 33×, ~0.18–0.23 s for 8 patterns) while it
+  lets the slow mode settle below the gate.
 - **Fix (in `headline_study.py`):** (1) `_safe_forward` guards both post-fit forwards (a non-settling
   seed → failed seed, never a crash — mirroring `_safe_loss`); (2) `CEIL_TMAX` 60 → 2000 (matches
   `solver.relax_ode`'s default; the `residual_tol=1e-5` gate is UNCHANGED — not loosened); (3)
