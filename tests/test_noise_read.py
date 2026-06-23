@@ -74,6 +74,14 @@ def test_classify_c_exception():
     assert classify_c(r, "xor", _SIGS, _BETAS) == "EXCEPTION"
 
 
+def test_classify_c_ambiguous():
+    # independent and common-mode foreclose at the SAME sigma (1e-3): condition (a) passes
+    # (1e-3 <= sigma_realistic/10) but (b) fails (1e-3 not <= s_cm/10 = 1e-4), and s_ind < sigma_realistic
+    # -> neither CONFIRMED nor EXCEPTION -> AMBIGUOUS.
+    r = _mk(ind_star=1e-3, cm_star=1e-3, ind_star_hi=1e-3)
+    assert classify_c(r, "xor", _SIGS, _BETAS) == "AMBIGUOUS"
+
+
 def test_sigma_star_picks_first_foreclosure():
     r = {("xor", s, 0.03, "independent"): (0.0 if s >= 1e-2 and s > 0 else 1.0) for s in _SIGS}
     assert sigma_star(r, "xor", 0.03, "independent", _SIGS) == 1e-2
