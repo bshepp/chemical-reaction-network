@@ -23,13 +23,17 @@ per-task + whole-branch reviewed); the full suite passes. The keystone passes �
 energy substrate (`rho → 1.000`). **Both XOR and parity-3 are a PASS at the physics-local point:**
 coupled-learning learns XOR to the offline ceiling (`+1.996` → `+1.983`) and learns **parity-3**
 (sep `+1.935`, err 0.003, at H=4, with a grokking-like delayed transition), both 100% physics-local —
-the chemistry escapes the parity wall at the learnability level. **Autocatalysis is a BOUNDARY** on
-both (no hidden-layer credit assignment). parity-3 needed one ~free fix: `solver.py` `relax_ode`
-default `t_max` 400→2000 (a slow relaxation mode at a marginal transient; the rigorous residual gate
-is unchanged). Read `docs/superpowers/findings/2026-06-18-crn-findings.md` (and
-`...-keystone-alignment.md`) before further work; the offline ceiling needs AWS (`headline_study.py` +
-`infra/`, see auto-memory `aws-compute-path`) but the cheap learning rules run locally. The plan/spec
-below are the historical design record.
+the chemistry escapes the parity wall at the learnability level. Both offline ceilings are now measured
+on AWS: XOR `+1.996`, **parity-3 `+1.890` (REPRESENTABLE)** — co-equal with the physics-local learner,
+i.e. the chemistry learns parity-3 *to its representability ceiling* (findings O10). **Autocatalysis is
+a BOUNDARY** on both (no hidden-layer credit assignment). parity-3 needed one ~free fix: `solver.py`
+`relax_ode` default `t_max` 400→2000 (a slow relaxation mode at a marginal transient; the rigorous
+residual gate is unchanged) — and the parity-3 *ceiling* needed the matching fix in `headline_study.py`
+(`CEIL_TMAX` 60→2000 + failure-tolerant post-fit forwards; findings O10). Read
+`docs/superpowers/findings/2026-06-18-crn-findings.md` (and `...-keystone-alignment.md`) before further
+work; the offline ceiling runs on AWS (`headline_study.py` + `infra/`, `--ceiling` for the targeted
+parity-3-only run, see auto-memory `aws-compute-path`) but the cheap learning rules run locally. The
+plan/spec below are the historical design record.
 
 ## Commands
 

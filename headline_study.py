@@ -37,23 +37,32 @@ from tasks import xor_data, parity_data, separation
 from audit import AuditLog, OFFLINE
 import experiment  # reuse the reviewed _coupled_cell / _auto_cell / _json_safe
 
-# The ceiling SEARCH uses a loose relaxation tolerance + capped horizon. Probed cost: a single
+# The ceiling SEARCH uses a loose relaxation TOLERANCE (rtol=1e-5) but a GENEROUS horizon. A single
 # energy-net relaxation is ~0.05-0.36 s at rtol=1e-8 and FAILS the steady-state gate at large
-# interaction weights (w0+5), so a tight-tol L-BFGS-B search both is slow AND cannot evaluate the
-# high-weight regions where hard tasks separate. At rtol=1e-5 / t_max=60 a relaxation is ~0.01-0.04 s
-# and SUCCEEDS even at w0+5. This is a representability probe (separates or not), so the loose tol is
-# appropriate; the learning-rule cells (coupled / autocatalysis) keep the standard tolerance via the
-# reviewed experiment.py helpers -- only the ceiling search is loosened, and the tolerance is recorded.
-CEIL_RTOL, CEIL_ATOL, CEIL_TMAX = 1e-5, 1e-7, 60.0
+# interaction weights, so a tight-tol L-BFGS-B search is slow AND cannot evaluate the high-weight
+# regions where hard tasks separate; at rtol=1e-5 a relaxation is ~0.02-0.04 s. This is a
+# representability probe (separates or not), so the loose tol is appropriate; the learning-rule cells
+# keep the standard tolerance via the reviewed experiment.py helpers (only the ceiling tol is loosened,
+# and it is recorded). t_max=2000 (NOT 60): parity-3's separating region has a SLOW relaxation mode
+# (findings O8 — the same one that set solver.relax_ode's default t_max 400->2000), and at t_max=60 a
+# fit point's worst-pattern residual hangs at ~1.2e-5, just over the 1e-5 gate -> relax_ode raises and
+# (pre-fix) crashed the run. A local probe (probe_tmax.py) showed raising the horizon is ~FREE on
+# already-steady relaxations (BDF strides: 0.184 s @t60 -> 0.197 s @t2000 for 8 patterns) while it
+# lets the slow mode settle BELOW the gate. The gate (residual_tol=1e-5) is UNCHANGED — not loosened.
+CEIL_RTOL, CEIL_ATOL, CEIL_TMAX = 1e-5, 1e-7, 2000.0
 
 # Per-relaxation wall cap. Separating a hard task drives weights into a stiff regime where a single
 # relaxation can grind for seconds; this caps each relaxation (Linux SIGALRM — scipy's BDF is pure
 # Python, so the signal fires between integration steps) and treats an over-budget relaxation as a
 # blow-up (penalty). Bounds each L-BFGS-B fit's wall time so the AWS run is predictable. No SIGALRM
-# (e.g. Windows) -> no cap (local correctness checks only; the parallel run is Linux).
+# (e.g. Windows) -> no cap (local correctness checks only; the parallel run is Linux). 2.0 s (was 0.6):
+# with CEIL_TMAX raised to 2000 a genuinely slow-but-VALID point needs room to integrate out to where
+# it settles (vs being false-killed mid-settle); already-steady points still finish in ~0.2 s, so this
+# only loosens the cap for the rare slow relaxation. A truly pathological point still hits the cap and
+# is penalized -> the optimizer avoids it (and _safe_forward, below, keeps a stray one from crashing).
 import signal as _signal
 _HAS_ALARM = hasattr(_signal, "SIGALRM")
-RELAX_BUDGET_S = 0.6
+RELAX_BUDGET_S = 2.0
 
 
 class _RelaxTimeout(Exception):
@@ -83,6 +92,19 @@ def _loose_forward(net, w, lay, X):
         x = _relax_bounded(net, w, init_state(net, lay), input_clamp(lay, np.asarray(xin, float)))
         outs[p] = lay.value_of(x, lay.out_unit)
     return outs
+
+
+def _safe_forward(net, w, lay, X):
+    """_loose_forward, but a relax/gate failure (BDF blow-up or the steady-state gate raising) ->
+    None instead of crashing the whole study. The POST-fit separation eval must tolerate a
+    non-settling point the SAME way the in-fit _safe_loss does; without this a single stray seed
+    kills the run -- exactly the AWS crash (relax_ode gate raise in _fit_seed's post-fit forward,
+    which also mis-surfaced as a spurious 'Pool unavailable' when it propagated through pool.map).
+    A seed whose best point can't settle within budget is simply not a usable ceiling point."""
+    try:
+        return _loose_forward(net, w, lay, X)
+    except Exception:
+        return None
 
 
 # ---- robust offline ceiling (multi-seed L-BFGS-B, failure-tolerant, parallel) -----------------
@@ -123,8 +145,9 @@ def _fit_seed(packed):
     r = minimize(fobj, np.asarray(w0, float), method="L-BFGS-B",
                  bounds=[(-w_max, w_max)] * net.n_weights,
                  options={"maxiter": maxiter, "maxfun": maxfun})
-    out = _loose_forward(net, r.x, lay, X)
-    return float(separation(out, y)), r.x, float(r.fun), int(r.nfev)
+    out = _safe_forward(net, r.x, lay, X)               # failure-tolerant: a non-settling fit point
+    sep = float(separation(out, y)) if out is not None else -_PENALTY  # -> failed seed, never a crash
+    return sep, r.x, float(r.fun), int(r.nfev)
 
 
 def _seed_inits(net, n_seeds, seed=0):
@@ -156,7 +179,9 @@ def robust_ceiling(net, lay, X, y, *, w_max=8.0, maxiter=300, maxfun=1500, n_see
     best = max(fits, key=lambda t: t[0])  # (sep, w, loss, nfev) of the best-separating seed
     best_sep, best_w, best_loss = best[0], best[1], best[2]
     total_nfev = sum(t[3] for t in fits)
-    outputs = _loose_forward(net, best_w, lay, X)
+    outputs = _safe_forward(net, best_w, lay, X)
+    if outputs is None:  # every seed failed to settle within budget -> recorded as nan, NOT a crash
+        outputs = np.full(len(X), np.nan)
     if audit is not None:
         audit.record(OFFLINE, net.n_weights)  # the whole search is CPU-computed
     return {"w": best_w, "outputs": outputs, "sep": float(separation(outputs, y)),
@@ -210,12 +235,21 @@ def verdict_table(cfg, *, nproc=1, dump=None):
 
 # ---- representability gate: parity-3 ceiling vs growing hidden width --------------------------
 
-def representability_gate(cfg, *, hidden_widths=(4, 6, 8), nproc=1):
+def representability_gate(cfg, *, hidden_widths=(4, 6, 8), nproc=1, dump=None):
     """Parity-3 offline ceiling vs growing hidden width, EARLY-EXIT at the first width that
-    separates (smallest representable width is the answer; the larger fits are the expensive ones)."""
+    separates (smallest representable width is the answer; the larger fits are the expensive ones).
+    If dump is given it is called with the (partial) result after EACH width completes, so a
+    watchdog/interruption mid-sweep still preserves every finished width's ceiling."""
     X, y = parity_data(3)
     rows = {}
     representable = False
+
+    def _result():
+        return {"hidden_widths": list(hidden_widths), "per_H": rows,
+                "smallest_separating_H": next((int(h) for h, r in rows.items() if r["separated"]),
+                                              None),
+                "verdict": "REPRESENTABLE" if representable else "REPRESENTATIONAL_FORECLOSE"}
+
     for H in hidden_widths:
         net, lay, w0 = hopfield_net(3, H, seed=0)
         print(f"[repr] parity-3 H={H} ({net.n_weights}w x {cfg['ceiling_seeds']} seeds)...", flush=True)
@@ -230,10 +264,11 @@ def representability_gate(cfg, *, hidden_widths=(4, 6, 8), nproc=1):
                         "separated": bool(separated), "ceiling_nfev": ceil["nfev"]}
         if separated:
             representable = True
+        if dump is not None:
+            dump(_result())  # persist after each width (partial survives a cutoff)
+        if separated:
             break  # smallest separating width found; skip the larger (costlier) widths
-    return {"hidden_widths": list(hidden_widths), "per_H": rows,
-            "smallest_separating_H": next((int(h) for h, r in rows.items() if r["separated"]), None),
-            "verdict": "REPRESENTABLE" if representable else "REPRESENTATIONAL_FORECLOSE"}
+    return _result()
 
 
 # Learning-rule hyperparameters: the coupled-learning update is (eta/beta)*contrast; the original
@@ -258,6 +293,10 @@ def main():
                     help="tiny config + H-sweep {4} for a fast local correctness check.")
     ap.add_argument("--repr-hidden", default="4,6,8",
                     help="comma-separated hidden widths for the parity-3 representability gate.")
+    ap.add_argument("--ceiling-only", action="store_true",
+                    help="run ONLY the parity-3 offline ceiling (the representability gate); SKIP the "
+                         "XOR + learning cells (already measured locally). The targeted headline run: "
+                         "an independent CPU upper bound for parity-3 beside the physics-local learner.")
     args = ap.parse_args()
 
     cfg = dict(QUICK if args.quick else DEFAULT)
@@ -267,7 +306,23 @@ def main():
         with open(args.out, "w") as f:
             json.dump(experiment._json_safe(obj), f, indent=2)
 
-    print(f"[headline] config={'QUICK' if args.quick else 'DEFAULT'} nproc={args.nproc}", flush=True)
+    print(f"[headline] config={'QUICK' if args.quick else 'DEFAULT'} nproc={args.nproc} "
+          f"ceiling_only={args.ceiling_only}", flush=True)
+
+    if args.ceiling_only:
+        # Targeted run: parity-3 offline ceiling only. Stream a partial after each width (the
+        # representability gate dumps incrementally) so a watchdog cutoff keeps every finished width.
+        base = {"config": cfg, "mode": "parity3_ceiling_only"}
+        dump({**base, "representability_gate": {"status": "pending"}})
+        gate = representability_gate(cfg, hidden_widths=hidden, nproc=args.nproc,
+                                     dump=lambda g: dump({**base, "representability_gate": g}))
+        dump({**base, "representability_gate": gate})
+        print(f"[headline] wrote {args.out}")
+        print(f"\nparity-3 offline ceiling ({gate['verdict']}):")
+        for H, row in gate["per_H"].items():
+            print(f"  H={H:<3} n_weights={row['n_weights']:<4} ceiling_sep={row['ceiling_sep']:+.3f} "
+                  f"separated={row['separated']} nfev={row['ceiling_nfev']}")
+        return
     # persist partial table after each task (a cutoff keeps completed work)
     table = verdict_table(cfg, nproc=args.nproc,
                           dump=lambda t: dump({"config": cfg, "verdict_table": t,

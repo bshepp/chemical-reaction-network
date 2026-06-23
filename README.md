@@ -63,8 +63,10 @@ Full test suite passes (35 tests).
   learns parity-3 at the smallest width tried (H=4), separation `+1.935`, error 0.003, 100%
   physics-local — with a striking grokking-like *delayed transition* (~200 flat epochs, then a sharp
   jump to the solution). It needed one ~free fix: raising the relaxation horizon (`t_max` 400→2000) so
-  a slow mode settles below the steady-state gate. No offline ceiling needed — the physics-local
-  learner reaching separation is itself the constructive proof of representability + learnability.
+  a slow mode settles below the steady-state gate. The independent offline ceiling (AWS) confirms
+  representability at `+1.890`, **co-equal with the physics-local learner** — the chemistry learns
+  parity-3 *to its representability ceiling* (the learner reaching separation is itself the constructive
+  proof; the ceiling sharpens it from "separates" to "separates to the independently-confirmed bound").
 - **The spectrum:** learning survives at `physics-local` (coupled-learning PASSes both tasks) and fails
   at the simplest `co-located` point (autocatalysis BOUNDARY on both) — a boundary set by the rule's
   credit-assignment power, not by audit purity (every cell is 100% pure at its provenance).

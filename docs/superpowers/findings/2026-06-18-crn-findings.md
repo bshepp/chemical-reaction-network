@@ -9,7 +9,9 @@
   physics-local point** — coupled-learning learns each (XOR to the offline ceiling +1.996; parity-3
   to sep +1.935 at H=4), 100% physics-local; autocatalysis is a BOUNDARY on both (no hidden-layer
   credit assignment). The parity-3 result required a ~free relaxation-horizon fix (O8). The offline
-  ceiling was computed on AWS for XOR (intractable / not needed for parity-3). See O6–O9 / I1–I5.
+  ceiling was computed on AWS for XOR (+1.996) and — after a harness fix (O10) — **also for parity-3
+  (+1.890, REPRESENTABLE)**, which is co-equal with the physics-local learner (+1.935): the chemistry
+  learns parity-3 *to its independently-measured representability ceiling*. See O6–O10 / I1–I5.
 
 > **Observed** and **Interpretation** are kept strictly separate (house convention). Observed is
 > measured numbers only; interpretation is reasoning about them.
@@ -91,10 +93,10 @@ XOR (`hopfield_net(2,4)`, n_weights=17):
 | autocatalysis_cpu | ≈ 0 | +1.996 | 100% half-co-located | BOUNDARY |
 
 The XOR offline ceiling took ~8 min (23 076 fn-evals across 12 seeds). The parity-3 ceiling at the
-same config did NOT finish: each of the 12 seeds runs ~maxfun evals and a large fraction hit the
-per-relaxation wall cap (the parity-3 weight regime is stiff), so a single seed is ~1.5 h; the run
-hit the 2 h watchdog still inside the parity-3 verdict-table ceiling. No parity-3 ceiling value was
-obtained.
+same config did NOT finish *at this config*: with `t_max=60` a fraction of relaxations hit the wall cap
+and — the real blocker, diagnosed later (O10) — the ceiling's post-fit forward pass crashed the run on
+a non-settling fit point. After the O10 harness fix the parity-3 ceiling completed in ~20 min
+(**+1.890**, O10); the "intractable" framing below was a *harness* limit, not a fundamental one.
 
 ### O7. Hyperparameter sensitivity of coupled-learning (local)
 
@@ -145,9 +147,40 @@ H-sweep early-exited. Autocatalysis on parity-3 was measured separately (η=0.05
 did NOT learn — error *rose* (1.1 → 2.0, sep → 0) and the run hit a BDF integration failure at ~epoch
 100. BOUNDARY (see I4c).
 
-No independent offline ceiling was computed for parity-3 (it is intractable, O6) and it is not needed:
-coupled-learning is a *physics-local* optimizer that found a separating weight set, which constructively
-proves parity-3 is both representable on this net AND learnable by the chemistry.
+An independent offline ceiling for parity-3 was subsequently computed (O10, +1.890); it was not
+*needed* (coupled-learning is itself a physics-local optimizer that found a separating weight set,
+constructively proving representability + learnability) but it independently confirms representability
+and shows the learner reaches the ceiling.
+
+### O10. parity-3 offline ceiling — computed (robust, AWS), after a harness fix
+
+The parity-3 offline ceiling that did not finish in O6 was obtained on a second targeted AWS run
+(c6i.8xlarge on-demand, instance i-0d37bf89d7c00af91, 32 cores): **ceiling separation = +1.890,
+separated = True, verdict REPRESENTABLE** at H=4 (n_weights=21), 29 810 fn-evals across the 12
+random-restart seeds, ~20 min wall (early-exit at H=4; H=6/8 not needed). Robust 12-seed L-BFGS-B,
+failure-tolerant objective. Data: `docs/superpowers/execution/2026-06-22-parity3-offline-ceiling.json`.
+
+Two harness bugs (one root cause) had to be fixed first; the first launch of this run crashed in
+minutes and self-terminated:
+
+- **Root cause:** the ceiling's *post-fit* forward passes (computing a seed's separation after its
+  L-BFGS-B fit, in `_fit_seed` and `robust_ceiling`) were NOT failure-tolerant, unlike the *in-fit*
+  loss (`_safe_loss`). When a fit point's worst-pattern relaxation could not settle below the
+  steady-state gate within the horizon, `relax_ode` raised and the unguarded forward propagated it,
+  crashing the whole study. (It also mis-surfaced as a spurious `Pool unavailable` — the worker
+  exception propagating through `pool.map` was caught by a broad `except` and mislabeled, then the
+  sequential fallback hit the same raise uncaught.)
+- **Why it could not settle:** `CEIL_TMAX=60` (the ceiling's loose-probe horizon) is too short for
+  parity-3's separating region — the *same* slow relaxation mode as O8. At t=60 a fit point's worst
+  residual hung at ~1.2e-5, just over the 1e-5 gate. A local probe (`scratchpad/probe_tmax.py`)
+  measured that raising the horizon is ~free on already-steady relaxations (BDF strides: 0.184 s @t=60
+  → 0.197 s @t=2000 for 8 patterns) while it lets the slow mode settle below the gate.
+- **Fix (in `headline_study.py`):** (1) `_safe_forward` guards both post-fit forwards (a non-settling
+  seed → failed seed, never a crash — mirroring `_safe_loss`); (2) `CEIL_TMAX` 60 → 2000 (matches
+  `solver.relax_ode`'s default; the `residual_tol=1e-5` gate is UNCHANGED — not loosened); (3)
+  `RELAX_BUDGET_S` 0.6 → 2.0 s so a slow-but-valid point can settle rather than being false-killed.
+- **Validation before re-launch (local, reduced budget H=4):** no crash, all forwards finite,
+  separation +1.821 with all 8 signs correct — then the full AWS run gave +1.890.
 
 ---
 
@@ -205,12 +238,16 @@ chemistry *learns* it via local co-activity contrasts, with no CPU computing the
 
 The earlier "numerical boundary" (a prior revision of this section) was a diagnosis artifact, now
 resolved: the only real obstruction was a single slow relaxation mode at a marginal transient, cleared
-by a ~free horizon increase (O8) that leaves the rigorous steady-state gate intact. The offline ceiling
-remains intractable for parity-3 (O6) but is **not needed** — a physics-local optimizer reaching
-separation is itself the constructive proof of representability + learnability. The CRN's nonlinearity
-+ signed dual-rail encoding mean the parity wall is escaped *by construction* at the representational
-level (README), and these results confirm it is also escaped at the **learnability** level by a
-chemistry-native rule.
+by a ~free horizon increase (O8) that leaves the rigorous steady-state gate intact. An independent
+offline ceiling for parity-3 is now in hand (O10, **+1.890**, REPRESENTABLE): it was never *needed* — a
+physics-local optimizer reaching separation is itself the constructive proof of representability +
+learnability — but it strengthens the result. The physics-local learner (+1.935) sits **right at the
+offline ceiling** (+1.890; the two are co-equal within optimizer/tolerance noise — the loose-tol,
+maxfun-capped ceiling is a conservative lower bound on the true representability separation, so the
+learner's +1.935 is fully consistent with it). The CRN's nonlinearity + signed dual-rail encoding mean
+the parity wall is escaped *by construction* at the representational level (README); these results
+confirm it is also escaped at the **learnability** level by a chemistry-native rule — and that the
+learner reaches the independently-confirmed ceiling.
 
 The delayed-transition trajectory (O9: ~200 flat epochs, then a sharp jump to the solution) is a
 notable secondary observation — the chemistry-native gradient descent exhibits grokking-like delayed
@@ -224,7 +261,7 @@ power, not audit purity (every cell is 100% pure at its provenance):
 | task | offline (CPU) | coupled (physics-local) | autocatalysis (co-located) |
 |------|---------------|-------------------------|----------------------------|
 | XOR | representable (+1.996) | **PASS** (+1.983) | BOUNDARY (≈0, err stays 1.0) |
-| parity-3 | (ceiling intractable; not needed) | **PASS** (+1.935) | BOUNDARY (err 1.1→2.0, BDF blow-up ~ep100) |
+| parity-3 | representable (+1.890, O10) | **PASS** (+1.935, at the ceiling) | BOUNDARY (err 1.1→2.0, BDF blow-up ~ep100) |
 
 The two-phase contrastive rule — which the keystone proved computes the true gradient — learns both
 tasks physics-locally; the simplest co-located three-factor rule learns neither (no hidden-layer
@@ -246,10 +283,23 @@ converge. Learning survives at `physics-local` and fails at the simplest `co-loc
   regions and still guards against a single-init local minimum.
 - **Stiffness is the binding cost, and it scales with task hardness.** Relaxations are ~10–40 ms at
   small/moderate weights but grind for seconds — or fail the steady-state gate — at the large
-  interaction energies that separating a hard task requires. XOR's offline ceiling finished in ~8 min;
-  parity-3's did not finish in 2 h on 32 cores. A per-relaxation wall cap (Linux SIGALRM; scipy BDF is
-  pure Python so the signal fires) + a hard `maxfun` cap make each fit bounded, which is what made the
-  XOR ceiling tractable; parity-3 remained out of reach at this width/tolerance.
+  interaction energies that separating a hard task requires. A per-relaxation wall cap (Linux SIGALRM;
+  scipy BDF is pure Python so the signal fires) + a hard `maxfun` cap make each fit bounded. XOR's
+  offline ceiling finished in ~8 min; parity-3's *first* attempt (O6) hit the 2 h watchdog, but the
+  binding limit there turned out to be a harness bug (next bullet), not the physics — once fixed, the
+  parity-3 ceiling finished in ~20 min on the same 32 cores (O10).
+- **A capped/loose-tol probe must be failure-tolerant *end to end*, and its horizon must match the
+  substrate's slowest mode.** The ceiling search guarded its *in-fit* loss against a non-settling
+  relaxation (return a penalty) but not the *post-fit* forward that scores the converged point — so one
+  un-settleable seed crashed the entire study (and mis-surfaced as a bogus `Pool unavailable` when the
+  worker exception propagated through `pool.map`). Two lessons: (1) every place a stiff solve can raise
+  must degrade to a recorded failure, not just the inner loop; a broad `except` around a worker pool
+  conflates "infrastructure failed" with "a task raised". (2) A loose-tolerance probe still needs a
+  horizon long enough for the substrate's slow mode — `t_max` tuned on a fast task (XOR) silently
+  under-served a slower one (parity-3). Raising the integration horizon is the right lever (BDF strides
+  through steady regions, so it is ~free) and leaves the steadiness *gate* untouched — never loosen the
+  residual tolerance to paper over a too-short horizon. (Validate the fix locally at reduced budget
+  before re-spending on the cloud: a single crashed cloud run costs more than the local check.)
 - **Learning-rule effective learning rate (η/β) is the sensitive knob.** The coupled-learning update
   is `(η/β)·contrast`; eff. lr ≳ several diverges into the weight clip (a would-be PASS reads as a
   negative-separation BOUNDARY). Eff. lr ≤ 1 with enough epochs reaches the ceiling. Report the

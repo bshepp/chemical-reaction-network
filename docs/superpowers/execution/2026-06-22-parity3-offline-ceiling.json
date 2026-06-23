@@ -1,0 +1,32 @@
+{
+  "config": {
+    "n_hidden": 4,
+    "w_max": 8.0,
+    "noise_floor": 0.05,
+    "ceiling_maxiter": 80,
+    "ceiling_maxfun": 4000,
+    "ceiling_seeds": 12,
+    "beta": 0.3,
+    "eta": 0.05,
+    "auto_eta": 0.05,
+    "epochs": 250
+  },
+  "mode": "parity3_ceiling_only",
+  "representability_gate": {
+    "hidden_widths": [
+      4,
+      6,
+      8
+    ],
+    "per_H": {
+      "4": {
+        "n_weights": 21,
+        "ceiling_sep": 1.8895610671730678,
+        "separated": true,
+        "ceiling_nfev": 29810
+      }
+    },
+    "smallest_separating_H": 4,
+    "verdict": "REPRESENTABLE"
+  }
+}
