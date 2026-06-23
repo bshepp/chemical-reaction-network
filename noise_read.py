@@ -76,12 +76,22 @@ def _sweep_cell(job):
     """One grid cell at one seed: build the net, run noisy_train, return (key, seed, separation).
     Module-level + plain-data arg so it is picklable for multiprocessing.Pool (the net is built
     INSIDE the worker, not pickled). Deterministic: net seed = `seed`, noise rng = default_rng(1000+seed)
-    -- identical to the sequential path regardless of execution order, so parallel == sequential."""
+    -- identical to the sequential path regardless of execution order, so parallel == sequential.
+
+    Failure-tolerant (the O10 lesson): if a relaxation fails the steady-state gate / BDF mid-training
+    (the noisy update can push weights into a stiff regime), the cell is recorded as a FORECLOSED run
+    (separation 0.0 -- a diverged train has no separation), never a raise. One bad cell must not break
+    the Pool (a worker exception propagates through pool.map and masquerades as an infra failure) nor
+    crash the sequential fallback."""
     tname, X, y, n_in, sigma, beta, eta, cond, seed, epochs, hidden = job
-    net, lay, w0 = hopfield_net(n_in, hidden, seed=seed)
-    out = noisy_train(net, w0, lay, X, y, beta=beta, eta=eta, epochs=epochs, sigma=sigma,
-                      rng=np.random.default_rng(1000 + seed), common_mode=(cond == "common"))
-    return (tname, sigma, beta, cond), seed, float(separation(out["outputs"], y))
+    try:
+        net, lay, w0 = hopfield_net(n_in, hidden, seed=seed)
+        out = noisy_train(net, w0, lay, X, y, beta=beta, eta=eta, epochs=epochs, sigma=sigma,
+                          rng=np.random.default_rng(1000 + seed), common_mode=(cond == "common"))
+        sep = float(separation(out["outputs"], y))
+    except Exception:
+        sep = 0.0   # diverged/failed training at this (sigma, beta) -> no separation (foreclosed)
+    return (tname, sigma, beta, cond), seed, sep
 
 
 def sweep_read(tasks, sigmas, betas, conditions, n_seeds, *, epochs=250, eff_lr=0.17, hidden=4,
@@ -101,11 +111,15 @@ def sweep_read(tasks, sigmas, betas, conditions, n_seeds, *, epochs=250, eff_lr=
     fits = None
     if nproc and nproc > 1:
         import multiprocessing as mp
-        try:  # Linux fork works; a sandbox that can't spawn (e.g. Windows) falls back, never hangs.
-            with mp.Pool(processes=min(nproc, len(jobs))) as pool:
+        try:  # Force 'fork' on Linux: fast, and avoids the spawn/forkserver module re-import that
+              # broke bare mp.Pool on newer Python (3.14 made forkserver the Linux default). Windows
+              # has no fork -> get_context raises -> graceful sequential fallback (local only).
+            ctx = mp.get_context("fork")
+            with ctx.Pool(processes=min(nproc, len(jobs))) as pool:
                 fits = pool.map(_sweep_cell, jobs)
         except Exception as e:
-            print(f"[sweep] Pool unavailable ({type(e).__name__}); sequential fallback", flush=True)
+            print(f"[sweep] parallel unavailable ({type(e).__name__}: {e}); sequential fallback",
+                  flush=True)
             fits = None
     if fits is None:
         fits = [_sweep_cell(j) for j in jobs]
