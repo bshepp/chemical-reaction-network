@@ -23,6 +23,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 TEMPLATE = os.path.join(HERE, "userdata.sh")
 TEMPLATE_CEILING = os.path.join(HERE, "userdata_ceiling.sh")  # targeted parity-3-ceiling-only run
+TEMPLATE_NOISE = os.path.join(HERE, "userdata_noise.sh")      # experiment C read-noise sweep (parallel)
 
 # AL2023 (modern Python 3 + dnf), resolved at launch.
 AMI = "resolve:ssm:/aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64"
@@ -34,9 +35,11 @@ JOB_NAME = "chemical-reaction-network-headline"
 BUCKET = "3body-compute-290318"
 PREFIX = "chemical-reaction-network"
 
-# Runtime modules headline_study.py transitively imports (uploaded flat to s3://BUCKET/PREFIX/code/).
+# Runtime modules the studies transitively import (uploaded flat to s3://BUCKET/PREFIX/code/).
+# noise_read.py (experiment C) reuses energy/coupled_learning/baselines/tasks/audit/solver/crn.
 MODULES = ["headline_study.py", "experiment.py", "energy.py", "tasks.py", "audit.py",
-           "baselines.py", "coupled_learning.py", "autocatalysis.py", "solver.py", "crn.py"]
+           "baselines.py", "coupled_learning.py", "autocatalysis.py", "solver.py", "crn.py",
+           "noise_read.py"]
 
 
 def upload_code():
@@ -54,16 +57,22 @@ def main():
     ap.add_argument("--on-demand", action="store_true", help="on-demand instead of spot")
     ap.add_argument("--ceiling", action="store_true",
                     help="TARGETED run: parity-3 offline ceiling only (userdata_ceiling.sh, 8 h "
-                         "watchdog, results -> out/parity3_ceiling.json). Default is the full headline.")
+                         "watchdog, results -> out/parity3_ceiling.json).")
+    ap.add_argument("--noise", action="store_true",
+                    help="Experiment C: the read-noise sweep (userdata_noise.sh, parallel across all "
+                         "cores, results -> out/noise_read_results.json). Default is the full headline.")
     args = ap.parse_args()
 
     if args.upload:
         upload_code()
         return
 
-    template = TEMPLATE_CEILING if args.ceiling else TEMPLATE
-    job_name = (JOB_NAME + "-parity3-ceiling") if args.ceiling else JOB_NAME
-    out_key = "parity3_ceiling.json" if args.ceiling else "headline_results.json"
+    if args.noise:
+        template, job_name, out_key = TEMPLATE_NOISE, JOB_NAME + "-noise-read", "noise_read_results.json"
+    elif args.ceiling:
+        template, job_name, out_key = TEMPLATE_CEILING, JOB_NAME + "-parity3-ceiling", "parity3_ceiling.json"
+    else:
+        template, job_name, out_key = TEMPLATE, JOB_NAME, "headline_results.json"
     with open(template, "r", encoding="utf-8") as f:
         userdata = f.read()
     ud_b64 = base64.b64encode(userdata.encode("utf-8")).decode("ascii")
