@@ -35,6 +35,19 @@ work; the offline ceiling runs on AWS (`headline_study.py` + `infra/`, `--ceilin
 parity-3-only run, see auto-memory `aws-compute-path`) but the cheap learning rules run locally. The
 plan/spec below are the historical design record.
 
+**Follow-on noise studies (merged to `main`):** two pre-registered studies (TDD, per-task + whole-branch
+reviewed), both *honestly-documented confounds*, not forced PASSes. **C — read-noise tax** (`noise_read.py`,
+parallel sweep, `--noise` AWS run): AMBIGUOUS as run (a convergence confound — holding eff-lr fixed left
+low-β baselines un-converged at fixed epochs), but the converged β=0.3 slice leans **EXCEPTION** — 05's
+chemical EP *tolerates* realistic read noise (more robust than `02`'s contrastive wall). **D — molecular
+stochasticity** (`gillespie.py` exact Gillespie SSA + `noise_intrinsic.py`): FLAT, but R10 fired — the
+driven net can't separate XOR offline (no operating point), so noise-as-resource is *untested*; the clean
+test (chemical-Langevin on the *energy* substrate) stays open. Design:
+`docs/superpowers/specs/2026-06-22-noise-studies-chemical-ep-design.md`; findings:
+`docs/superpowers/findings/2026-06-22-noise-studies.md`. **NB:** pytest in this environment needs
+`PYTEST_DISABLE_PLUGIN_AUTOLOAD=1` (a stray *global* hydra pytest plugin otherwise crashes collection;
+this repo needs only numpy/scipy/pytest).
+
 ## Commands
 
 ```bash

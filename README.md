@@ -71,8 +71,26 @@ Full test suite passes (35 tests).
   at the simplest `co-located` point (autocatalysis BOUNDARY on both) — a boundary set by the rule's
   credit-assignment power, not by audit purity (every cell is 100% pure at its provenance).
 
+**Follow-on noise studies** (pre-registered; full account:
+[`docs/superpowers/findings/2026-06-22-noise-studies.md`](docs/superpowers/findings/2026-06-22-noise-studies.md)) —
+two studies probing the commons' open noise questions for 05, both returning *honestly-documented
+confounds* rather than clean verdicts:
+
+- **C — read-noise tax** (does the two-read contrastive update break under read noise in the training
+  relaxations?): **AMBIGUOUS** as run (a convergence confound — holding the effective lr fixed across the
+  β-sweep left the low-β baselines un-converged at fixed epochs), but the one converged slice (β=0.3)
+  leans **EXCEPTION**: 05's chemical-EP update *tolerates* realistic read noise (independent noise
+  degrades more than the common-mode control, but foreclosure needs ≈10× realistic) — *more* read-noise
+  robust than the fully-co-located contrastive rule in `02`.
+- **D — molecular stochasticity** (does finite copy number regularize?): exact Gillespie SSA on the
+  driven net → **FLAT**, but the driven net can't separate XOR even offline (no operating point), so
+  noise-as-resource is *untested, not answered* — the clean test (chemical-Langevin on the energy
+  substrate) remains open. The SSA machinery is validated and reusable.
+
 Design record (historical): [spec](docs/superpowers/specs/2026-06-18-chemical-reaction-network-design.md)
 · [plan](docs/superpowers/plans/2026-06-18-chemical-reaction-network.md) · risk register: spec §11.
+Noise-study design: [spec](docs/superpowers/specs/2026-06-22-noise-studies-chemical-ep-design.md) ·
+[plan](docs/superpowers/plans/2026-06-22-noise-studies.md).
 
 ## Layout
 
@@ -82,13 +100,14 @@ Design record (historical): [spec](docs/superpowers/specs/2026-06-18-chemical-re
 | `energy.py` | **primary substrate** — energy-based net as a replicator gradient flow on a free energy; `hopfield_net` builder |
 | `crn.py` | general mass-action CRN model, RHS, analytic Jacobian, conservation laws, dual-rail encoding (backs the driven net) |
 | `tasks.py` | XOR / parity-3 / smooth-regression datasets, two-sided separation/error metrics, verdict logic |
-| `audit.py` | the provenance log ("who computes the update?") + purity assertions |
+| `audit.py` | the provenance log ("who computes the update?") + purity assertions; now also records the portfolio **two-axis** grid (gradient-source × write-mechanism) + `is_physical` |
 | `baselines.py` | offline-optimizer ceiling; finite-difference true-gradient oracle; alignment stats |
 | `coupled_learning.py` | the two-phase chemical coupled-learning rule (the heart) |
 | `autocatalysis.py` | reward-modulated autocatalysis (the dual-role bracket; chemical comparator / CPU reward) |
 | `experiment.py` | driver — per-(task × rule) verdict table + JSON |
 | `driven.py` | the driven mass-action comparison net (spec §11.1 Rung 1) |
-| `headline_study.py`, `infra/` | the compute-heavy headline run (robust multi-seed ceiling) + its AWS launcher |
+| `headline_study.py`, `infra/` | the compute-heavy headline run (robust multi-seed ceiling) + its AWS launcher (`--ceiling`, `--noise`) |
+| `noise_read.py`, `gillespie.py`, `noise_intrinsic.py` | the pre-registered noise studies — read-noise hook + parallel sweep + `classify_c` (C); exact Gillespie SSA + driven Ω-sweep + `classify_d` (D) |
 
 ## Running
 
