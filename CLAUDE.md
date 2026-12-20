@@ -161,7 +161,7 @@ offline optimizer can't separate it, that's a representational FORECLOSE — a v
   recorded, never silently dropped.
 - **Reduction:** loss, error, FD gradient, and the coupled-learning contrast are all full-batch means
   over patterns, so the local update and the true gradient are directly comparable.
-- **Port, don't import.** This repo is standalone. It only *reads* `F:\science-projects\self-assembly`
+- **Port, don't import.** This repo is standalone. It only *reads* `F:\science-projects\physical-learning-substrates\co-located-ionic-computing`
   (read-only) and ports the few idioms it needs (the `solve_ivp` BDF idiom into `solver.py`; the
   `separation`/`verdict` idioms into `tasks.py`) with provenance headers. It writes nothing into sibling
   projects `01`–`04` (concurrent sessions); the one outward path is an upward contribution to

@@ -40,7 +40,7 @@ no edited oracle, Observed/Interpretation clean. No Critical.
 All Minor findings below confirmed NON-blocking by the final review.
 
 ## AWS HEADLINE RUN (Final Verification, on user direction — uses 03's infra pattern)
-- AWS CLI confirmed: account 290318879194 (user claude-debug-temp), region us-east-1, shared bucket
+- AWS CLI confirmed: account <account-id> (user claude-debug-temp), region us-east-1, shared bucket
   3body-compute-290318 reachable. Pattern ported from 03-energy-based-ising/infra (read-only ref).
 - Built in 05 (write-only-in-05, provenance headers): `headline_study.py` (root), `infra/launch_study.py`,
   `infra/userdata.sh`. Shared resources reused by user authorization: bucket 3body-compute-290318,
