@@ -137,3 +137,7 @@ with provenance headers)** from `self-assembly/npp_cell2.py`; the two-sided `sep
 - Vasić, Chalk, Khurshid, Soloveichik, *Deep Molecular Programming* / CRN++, ICML 2020.
 - Stern, Hexner, Rocks, Liu, *Supervised learning in physical networks*, PRX 2021 (coupled learning).
 - Scellier & Bengio, *Equilibrium Propagation*, Front. Comput. Neurosci. 2017.
+
+## License
+
+Apache License 2.0. See [LICENSE](LICENSE). Copyright 2026 Brian Sheppard.
